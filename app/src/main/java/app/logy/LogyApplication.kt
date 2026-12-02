@@ -10,7 +10,7 @@ import app.logy.data.LogyDatabase
 class LogyApplication : Application() {
     val database by lazy {
         Room.databaseBuilder(this, LogyDatabase::class.java, "logy.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .addCallback(object : RoomDatabase.Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     db.execSQL("INSERT OR IGNORE INTO categories (`name`, `color`) VALUES ('General', 4287339766)")
@@ -36,6 +36,12 @@ class LogyApplication : Application() {
         val MIGRATION_3_4 = object : Migration(3, 4) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE events ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE events ADD COLUMN goal_interval_days INTEGER")
+                db.execSQL("ALTER TABLE events ADD COLUMN goal_duration_minutes INTEGER")
             }
         }
     }

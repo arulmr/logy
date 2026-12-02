@@ -32,8 +32,10 @@ class LogyViewModel(application: Application) : AndroidViewModel(application) {
     fun entries(id: Long): Flow<List<EventEntry>> = dao.observeEntries(id)
 
     fun setTheme(mode: ThemeMode) { _theme.value = mode; prefs.edit().putString("theme", mode.name).apply() }
-    fun addEvent(name: String, category: String, color: Long) = viewModelScope.launch { dao.insertEvent(TrackedEvent(name = name.trim(), category = category, color = color)) }
-    fun updateEvent(event: TrackedEvent, name: String, category: String, color: Long) = viewModelScope.launch { dao.updateEvent(event.copy(name = name.trim(), category = category, color = color)) }
+    fun saveEvent(event: TrackedEvent) = viewModelScope.launch {
+        val trimmed = event.copy(name = event.name.trim())
+        if (trimmed.id == 0L) dao.insertEvent(trimmed) else dao.updateEvent(trimmed)
+    }
     fun addEntry(eventId: Long, occurredAt: Long, note: String, durationMinutes: Int?, active: Boolean) = viewModelScope.launch { dao.insertEntry(EventEntry(eventId = eventId, occurredAt = occurredAt, note = note.trim(), durationMinutes = durationMinutes, active = active)) }
     fun updateEntry(entry: EventEntry, occurredAt: Long, note: String, durationMinutes: Int?, active: Boolean) = viewModelScope.launch { dao.updateEntry(entry.copy(occurredAt = occurredAt, note = note.trim(), durationMinutes = durationMinutes, active = active)) }
     fun addCategory(name: String, color: Long) = viewModelScope.launch { dao.insertCategory(EventCategory(name.trim(), color)) }

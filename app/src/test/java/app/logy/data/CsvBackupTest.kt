@@ -10,7 +10,7 @@ class CsvBackupTest {
     @Test
     fun roundTripPreservesCategoriesDurationsActiveArchivedStateAndComplexNotes() {
         val categories = listOf(EventCategory("Family", 0xFFEC6F8C))
-        val events = listOf(TrackedEvent(7, "Call, Mum", "Family", 0xFF8B7CF6, 1_700_000_000_000, true))
+        val events = listOf(TrackedEvent(7, "Call, Mum", "Family", 0xFF8B7CF6, 1_700_000_000_000, true, 7, 90))
         val entries = listOf(EventEntry(11, 7, 1_700_000_100_000, "Said \"hello\"\nEverything is good.", 95, false))
 
         val restored = CsvBackup.import(StringReader(CsvBackup.export(categories, events, entries)))

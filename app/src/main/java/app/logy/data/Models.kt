@@ -28,7 +28,9 @@ data class TrackedEvent(
     val category: String = "General",
     val color: Long = 0xFF8B7CF6,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    @ColumnInfo(name = "goal_interval_days") val goalIntervalDays: Int? = null,
+    @ColumnInfo(name = "goal_duration_minutes") val goalDurationMinutes: Int? = null
 )
 
 @Entity(
@@ -58,7 +60,9 @@ data class EventSummary(
     @ColumnInfo(name = "last_entry") val lastEntry: Long?,
     @ColumnInfo(name = "last_note") val lastNote: String?,
     @ColumnInfo(name = "entry_count") val entryCount: Int,
-    val archived: Boolean = false
+    val archived: Boolean = false,
+    @ColumnInfo(name = "goal_interval_days") val goalIntervalDays: Int? = null,
+    @ColumnInfo(name = "goal_duration_minutes") val goalDurationMinutes: Int? = null
 )
 
 @Dao
@@ -118,5 +122,5 @@ interface LogyDao {
     }
 }
 
-@Database(entities = [TrackedEvent::class, EventEntry::class, EventCategory::class], version = 4, exportSchema = false)
+@Database(entities = [TrackedEvent::class, EventEntry::class, EventCategory::class], version = 5, exportSchema = false)
 abstract class LogyDatabase : RoomDatabase() { abstract fun dao(): LogyDao }

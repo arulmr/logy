@@ -16,6 +16,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,7 +99,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -115,6 +121,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.logy.data.EventCategory
 import app.logy.data.EventEntry
+import app.logy.data.EventGoalStatus
+import app.logy.data.eventGoalStatus
 import app.logy.data.EventSummary
 import app.logy.data.EventSort
 import app.logy.data.TrackedEvent
@@ -128,6 +136,7 @@ import app.logy.ui.formatDateTime
 import app.logy.ui.formatDuration
 import app.logy.ui.formatElapsed
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.io.File
 import java.util.Calendar
 
@@ -402,6 +411,18 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
         if (query.isBlank()) emptyMap() else rangedLogs.filter { it.note.contains(query.trim(), true) }.groupBy { it.eventId }
     }
     val activeEvents = remember(events) { events.filterNot { it.archived } }
+    val hasGoals = activeEvents.any { it.goalIntervalDays != null }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(hasGoals, allEntries) {
+        while (hasGoals) {
+            now = System.currentTimeMillis()
+            delay(30_000)
+        }
+    }
+    val goalStatuses = remember(activeEvents, allEntries, now) {
+        val entriesByEvent = if (hasGoals) allEntries.groupBy { it.eventId } else emptyMap()
+        activeEvents.associate { it.id to eventGoalStatus(it, entriesByEvent[it.id].orEmpty(), now) }
+    }
     val activeEventIds = remember(activeEvents) { activeEvents.mapTo(mutableSetOf()) { it.id } }
     val filtered = remember(activeEvents, query, matchingLogs, hasDateRange, periodStats, categoryFilter, eventSort) {
         val matchingEvents = activeEvents.filter { event ->
@@ -504,6 +525,7 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                     displayedLogCount = if (query.isNotBlank()) matchingLogs[event.id].orEmpty().size else if (hasDateRange) logs.size else event.entryCount,
                     displayedDuration = if (hasDateRange) logs.sumOf { it.durationMinutes ?: 0 } else null,
                     periodSelected = hasDateRange,
+                    goalStatus = goalStatuses[event.id],
                     open = { openEvent(event.id) }, addLog = { loggingEventId = event.id }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
@@ -513,7 +535,7 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
 
     if (addingEvent) EventDialog(
         categories = categories, initial = null, dismiss = { addingEvent = false },
-        save = { name, category, color -> viewModel.addEvent(name, category, color); addingEvent = false }
+        save = { event -> viewModel.saveEvent(event); addingEvent = false }
     )
     loggingEventId?.let { id ->
         EntryDialog(initial = null, existingEntries = allEntries.filter { it.eventId in activeEventIds }, dismiss = { loggingEventId = null }) { time, note, duration, active ->
@@ -534,10 +556,23 @@ private fun EventRow(
     displayedLogCount: Int,
     displayedDuration: Int?,
     periodSelected: Boolean,
+    goalStatus: EventGoalStatus?,
     open: () -> Unit,
     addLog: () -> Unit
 ) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = open).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
+    val borderColor = when (goalStatus) {
+        EventGoalStatus.RED -> if (dark) Color(0xFFFF777C) else Color(0xFFC62828)
+        EventGoalStatus.ORANGE -> if (dark) Color(0xFFFFAB63) else Color(0xFFC45300)
+        EventGoalStatus.YELLOW -> if (dark) Color(0xFFFFDC60) else Color(0xFF937000)
+        null -> Color.Transparent
+    }
+    val goalBorder = if (goalStatus == null) Modifier else Modifier
+        .padding(horizontal = 6.dp, vertical = 3.dp)
+        .clip(RoundedCornerShape(12.dp))
+        .border(2.dp, borderColor, RoundedCornerShape(12.dp))
+        .semantics { stateDescription = goalStatus.description }
+    Column(Modifier.fillMaxWidth().then(goalBorder).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(event.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (event.lastEntry != null) Text(
@@ -624,16 +659,28 @@ private val swatches = listOf(0xFF8B7CF6, 0xFFEC6F8C, 0xFF00A98F, 0xFFFF9F43, 0x
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EventDialog(categories: List<EventCategory>, initial: TrackedEvent?, dismiss: () -> Unit, save: (String, String, Long) -> Unit) {
+private fun EventDialog(categories: List<EventCategory>, initial: TrackedEvent?, dismiss: () -> Unit, save: (TrackedEvent) -> Unit) {
     val choices = categories.ifEmpty { listOf(EventCategory("General")) }
     var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
     var category by remember(initial, choices) { mutableStateOf(initial?.category?.takeIf { value -> choices.any { it.name == value } } ?: choices.first().name) }
     var color by remember(initial) { mutableLongStateOf(initial?.color ?: swatches.first()) }
+    var interval by remember(initial) { mutableStateOf(initial?.goalIntervalDays?.toString().orEmpty()) }
+    var hours by remember(initial) { mutableStateOf(initial?.goalDurationMinutes?.div(60)?.toString().orEmpty()) }
+    var minutes by remember(initial) { mutableStateOf(initial?.goalDurationMinutes?.rem(60)?.toString().orEmpty()) }
+    val intervalDays = interval.toIntOrNull()?.takeIf { it > 0 }
+    val durationSet = hours.isNotEmpty() || minutes.isNotEmpty()
+    val hourValue = if (hours.isEmpty()) 0 else hours.toIntOrNull()
+    val minuteValue = if (minutes.isEmpty()) 0 else minutes.toIntOrNull()
+    val duration = if (hourValue != null && minuteValue != null && minuteValue in 0..59) {
+        (hourValue * 60L + minuteValue).takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+    } else null
+    val validGoal = (interval.isEmpty() || intervalDays != null) &&
+        (intervalDays == null || !durationSet || duration != null)
     var expanded by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text(if (initial == null) "Create event" else "Edit event") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("Event name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
                 OutlinedTextField(
@@ -649,9 +696,47 @@ private fun EventDialog(categories: List<EventCategory>, initial: TrackedEvent?,
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 swatches.forEach { item -> Box(Modifier.size(if (color == item) 42.dp else 34.dp).clip(CircleShape).background(Color(item)).clickable { color = item }) }
             }
+            OutlinedTextField(
+                interval, { interval = it.filter { digit -> digit in '0'..'9' } },
+                label = { Text("Logging interval in days (optional)") },
+                singleLine = true, isError = interval.isNotEmpty() && intervalDays == null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (intervalDays != null) {
+                Text("Minimum duration per interval (optional)", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        hours, { hours = it.filter { digit -> digit in '0'..'9' } },
+                        label = { Text("Hours") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        minutes, { minutes = it.filter { digit -> digit in '0'..'9' } },
+                        label = { Text("Minutes") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                if (durationSet && duration == null) {
+                    Text("Enter a positive duration with minutes from 0 to 59, or leave both fields blank.", color = MaterialTheme.colorScheme.error)
+                }
+            }
         } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-        confirmButton = { Button(onClick = { save(name, category, color) }, enabled = name.isNotBlank()) { Text(if (initial == null) "Create" else "Save") } }
+        confirmButton = {
+            Button(
+                onClick = {
+                    save((initial ?: TrackedEvent(name = name)).copy(
+                        name = name, category = category, color = color,
+                        goalIntervalDays = intervalDays,
+                        goalDurationMinutes = if (intervalDays == null) null else duration
+                    ))
+                },
+                enabled = name.isNotBlank() && validGoal
+            ) { Text(if (initial == null) "Create" else "Save") }
+        }
     )
 }
 
@@ -720,7 +805,12 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
         dismissButton = { TextButton(onClick = { deletingEntry = null }) { Text("Cancel") } },
         confirmButton = { Button(onClick = { viewModel.deleteEntry(entry); deletingEntry = null }) { Text("Delete") } }
     ) }
-    if (editingEvent) event?.let { current -> EventDialog(categories, current, { editingEvent = false }) { name, category, color -> viewModel.updateEvent(current, name, category, color); editingEvent = false } }
+    if (editingEvent) event?.let { current ->
+        EventDialog(categories, current, { editingEvent = false }) { updated ->
+            viewModel.saveEvent(updated)
+            editingEvent = false
+        }
+    }
     if (deletingEvent) AlertDialog(
         onDismissRequest = { deletingEvent = false }, title = { Text("Delete this event?") },
         text = { Text("The event and its complete log history will be permanently removed.") },
@@ -1054,7 +1144,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             }
             item { HorizontalDivider() }
-            item { Text("Logy 3.1", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("Logy 3.2", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
