@@ -8,18 +8,23 @@ enum class EventGoalStatus(val description: String) {
 
 private const val DAY_MILLIS = 86_400_000L
 
-fun eventGoalStatus(event: EventSummary, entries: List<EventEntry>, now: Long): EventGoalStatus? {
+data class EventGoalProgress(val remainingMillis: Long, val status: EventGoalStatus?) {
+    val remainingMinutes: Long
+        get() = if (remainingMillis > 0) (remainingMillis - 1) / 60_000 + 1 else 0
+}
+
+fun eventGoalProgress(event: EventSummary, entries: List<EventEntry>, now: Long): EventGoalProgress? {
     val interval = event.goalIntervalDays?.takeIf { it > 0 } ?: return null
     val window = interval * DAY_MILLIS
     val recorded = entries.filter { it.occurredAt <= now }
     val latest = recorded.maxOfOrNull { it.occurredAt } ?: event.createdAt.coerceAtMost(now)
     val remaining = window - (now - latest)
-    if (remaining <= DAY_MILLIS) return EventGoalStatus.RED
-    if (remaining <= 2 * DAY_MILLIS) return EventGoalStatus.ORANGE
+    if (remaining <= DAY_MILLIS) return EventGoalProgress(remaining, EventGoalStatus.RED)
+    if (remaining <= 2 * DAY_MILLIS) return EventGoalProgress(remaining, EventGoalStatus.ORANGE)
 
-    val target = event.goalDurationMinutes ?: return null
+    val target = event.goalDurationMinutes ?: return EventGoalProgress(remaining, null)
     val minutes = recorded.asSequence()
         .filter { it.occurredAt >= now - window }
         .sumOf { (it.durationMinutes ?: 0).toLong() }
-    return EventGoalStatus.YELLOW.takeIf { minutes < target }
+    return EventGoalProgress(remaining, EventGoalStatus.YELLOW.takeIf { minutes < target })
 }

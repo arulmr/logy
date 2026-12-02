@@ -122,7 +122,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.logy.data.EventCategory
 import app.logy.data.EventEntry
 import app.logy.data.EventGoalStatus
-import app.logy.data.eventGoalStatus
+import app.logy.data.EventGoalProgress
+import app.logy.data.eventGoalProgress
 import app.logy.data.EventSummary
 import app.logy.data.EventSort
 import app.logy.data.TrackedEvent
@@ -416,12 +417,11 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
     LaunchedEffect(hasGoals, allEntries) {
         while (hasGoals) {
             now = System.currentTimeMillis()
-            delay(30_000)
+            delay(1_000)
         }
     }
-    val goalStatuses = remember(activeEvents, allEntries, now) {
-        val entriesByEvent = if (hasGoals) allEntries.groupBy { it.eventId } else emptyMap()
-        activeEvents.associate { it.id to eventGoalStatus(it, entriesByEvent[it.id].orEmpty(), now) }
+    val entriesByEvent = remember(hasGoals, allEntries) {
+        if (hasGoals) allEntries.groupBy { it.eventId } else emptyMap()
     }
     val activeEventIds = remember(activeEvents) { activeEvents.mapTo(mutableSetOf()) { it.id } }
     val filtered = remember(activeEvents, query, matchingLogs, hasDateRange, periodStats, categoryFilter, eventSort) {
@@ -525,7 +525,7 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                     displayedLogCount = if (query.isNotBlank()) matchingLogs[event.id].orEmpty().size else if (hasDateRange) logs.size else event.entryCount,
                     displayedDuration = if (hasDateRange) logs.sumOf { it.durationMinutes ?: 0 } else null,
                     periodSelected = hasDateRange,
-                    goalStatus = goalStatuses[event.id],
+                    goal = eventGoalProgress(event, entriesByEvent[event.id].orEmpty(), now),
                     open = { openEvent(event.id) }, addLog = { loggingEventId = event.id }
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
@@ -556,10 +556,11 @@ private fun EventRow(
     displayedLogCount: Int,
     displayedDuration: Int?,
     periodSelected: Boolean,
-    goalStatus: EventGoalStatus?,
+    goal: EventGoalProgress?,
     open: () -> Unit,
     addLog: () -> Unit
 ) {
+    val goalStatus = goal?.status
     val dark = MaterialTheme.colorScheme.surface.luminance() < .5f
     val borderColor = when (goalStatus) {
         EventGoalStatus.RED -> if (dark) Color(0xFFFF777C) else Color(0xFFC62828)
@@ -581,6 +582,20 @@ private fun EventRow(
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary
             )
             IconButton(onClick = addLog, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Add, "Add log", tint = MaterialTheme.colorScheme.primary) }
+        }
+        if (goal != null) {
+            val remaining = goal.remainingMinutes
+            val days = remaining / 1_440
+            val hours = remaining / 60 % 24
+            val minutes = remaining % 60
+            val countdown = when {
+                goal.remainingMillis < 0 -> "Log overdue"
+                remaining == 0L -> "Log due now"
+                days > 0 -> "Next log due in ${days}d ${hours}h ${minutes}m"
+                hours > 0 -> "Next log due in ${hours}h ${minutes}m"
+                else -> "Next log due in ${minutes}m"
+            }
+            Text(countdown, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!event.lastNote.isNullOrBlank()) Text(event.lastNote, Modifier.padding(end = 8.dp, top = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (searching && matches.isNotEmpty()) {
@@ -1144,7 +1159,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             }
             item { HorizontalDivider() }
-            item { Text("Logy 3.2", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("Logy 3.3", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
