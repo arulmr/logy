@@ -800,6 +800,31 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
                         Text("${entries.size} logs  •  ${current.category}", color = Color.White.copy(alpha = .9f))
                     }
                 }
+                current.goalIntervalDays?.let { days ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                    ) {
+                        Column(
+                            Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("Logging goal", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (days == 1) "Log every day" else "Log every $days days",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            current.goalDurationMinutes?.let { minutes ->
+                                Text(
+                                    "Log at least ${formatDuration(minutes)} per interval",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
@@ -1159,7 +1184,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             }
             item { HorizontalDivider() }
-            item { Text("Logy 3.3", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("Logy 3.4", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
