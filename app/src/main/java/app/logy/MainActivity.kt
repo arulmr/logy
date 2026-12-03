@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -52,7 +55,7 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Upload
 import androidx.compose.material.icons.outlined.Unarchive
@@ -60,7 +63,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -76,12 +78,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -96,10 +103,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -437,8 +447,8 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Logy", fontWeight = FontWeight.Bold) },
+            TopAppBar(
+                title = { LogyTitle("Logy") },
                 actions = {
                     IconButton(onClick = openCategories) { Icon(Icons.Outlined.Category, "Categories") }
                     IconButton(onClick = openArchived) { Icon(Icons.Outlined.Archive, "Archived events") }
@@ -447,28 +457,30 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
             )
         },
         floatingActionButton = {
-            ExtendedFloatingActionButton(onClick = { addingEvent = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Event") })
+            AddAction("Event") { addingEvent = true }
         }
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 92.dp)
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = { Row {
                         if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
                         IconButton(onClick = { choosingDates = true }) { Icon(Icons.Outlined.CalendarMonth, "Select date range", tint = if (hasDateRange) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                     } },
                     placeholder = { Text("Search events and log notes") }, singleLine = true,
-                    shape = RoundedCornerShape(28.dp)
+                    shape = MaterialTheme.shapes.medium,
+                    colors = searchFieldColors()
                 )
                 if (hasDateRange) {
                     Surface(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(top = 8.dp),
                         shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -478,13 +490,12 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(top = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(Modifier.weight(1f)) {
-                        OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp))
-                            Text(eventSort.label, Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(onClick = { sortMenuExpanded = true }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Text(eventSort.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
                         }
                         DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
@@ -497,9 +508,8 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                         }
                     }
                     Box(Modifier.weight(1f)) {
-                        OutlinedButton(onClick = { categoryMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Outlined.Category, null, Modifier.size(18.dp))
-                            Text(categoryFilter ?: "All categories", Modifier.weight(1f).padding(horizontal = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(onClick = { categoryMenuExpanded = true }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small, contentPadding = PaddingValues(horizontal = 12.dp)) {
+                            Text(categoryFilter ?: "All categories", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp))
                         }
                         DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
@@ -528,7 +538,6 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                     goal = eventGoalProgress(event, entriesByEvent[event.id].orEmpty(), now),
                     open = { openEvent(event.id) }, addLog = { loggingEventId = event.id }
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
             }
         }
     }
@@ -549,6 +558,30 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
 }
 
 @Composable
+private fun LogyTitle(title: String) {
+    Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun AddAction(label: String, onClick: () -> Unit) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        icon = { Icon(Icons.Outlined.Add, null) },
+        text = { Text(label) },
+        shape = MaterialTheme.shapes.medium,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary
+    )
+}
+
+@Composable
+private fun searchFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedBorderColor = Color.Transparent
+)
+
+@Composable
 private fun EventRow(
     event: EventSummary,
     matches: List<EventEntry>,
@@ -566,22 +599,41 @@ private fun EventRow(
         EventGoalStatus.RED -> if (dark) Color(0xFFFF777C) else Color(0xFFC62828)
         EventGoalStatus.ORANGE -> if (dark) Color(0xFFFFAB63) else Color(0xFFC45300)
         EventGoalStatus.YELLOW -> if (dark) Color(0xFFFFDC60) else Color(0xFF937000)
-        null -> Color.Transparent
+        null -> MaterialTheme.colorScheme.outlineVariant
     }
-    val goalBorder = if (goalStatus == null) Modifier else Modifier
-        .padding(horizontal = 6.dp, vertical = 3.dp)
-        .clip(RoundedCornerShape(12.dp))
-        .border(2.dp, borderColor, RoundedCornerShape(12.dp))
-        .semantics { stateDescription = goalStatus.description }
-    Column(Modifier.fillMaxWidth().then(goalBorder).clickable(onClick = open).padding(horizontal = 16.dp, vertical = 12.dp)) {
+    val cardShape = MaterialTheme.shapes.large
+    val statusSemantics = if (goalStatus == null) Modifier else Modifier.semantics {
+        stateDescription = goalStatus.description
+    }
+    Column(
+        Modifier.fillMaxWidth().clip(cardShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(if (goalStatus == null) 1.dp else 2.dp, borderColor, cardShape)
+            .then(statusSemantics)
+            .clickable(onClick = open)
+            .padding(14.dp)
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(event.name, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (event.lastEntry != null) Text(
-                formatDateTime(event.lastEntry),
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = addLog).padding(6.dp),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary
-            )
-            IconButton(onClick = addLog, modifier = Modifier.size(40.dp)) { Icon(Icons.Outlined.Add, "Add log", tint = MaterialTheme.colorScheme.primary) }
+            Column(Modifier.weight(1f)) {
+                Text(event.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                event.lastEntry?.let { timestamp ->
+                    Text(
+                        formatDateTime(timestamp),
+                        modifier = Modifier.clip(MaterialTheme.shapes.small)
+                            .clickable(onClickLabel = "Add log", onClick = addLog)
+                            .padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            FilledIconButton(
+                onClick = addLog,
+                colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            ) { Icon(Icons.Outlined.Add, "Add log to ${event.name}") }
         }
         if (goal != null) {
             val remaining = goal.remainingMinutes
@@ -595,15 +647,31 @@ private fun EventRow(
                 hours > 0 -> "Next log due in ${hours}h ${minutes}m"
                 else -> "Next log due in ${minutes}m"
             }
-            val goalSummary = goal.remainingDurationMinutes?.let { minutes ->
-                if (minutes == 0) "$countdown • Duration goal met"
-                else "$countdown • ${formatDuration(minutes)} left to log"
-            } ?: countdown
-            Text(goalSummary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Surface(
+                modifier = Modifier.padding(top = 8.dp),
+                shape = MaterialTheme.shapes.small,
+                color = if (goalStatus == null) MaterialTheme.colorScheme.surfaceContainerHigh
+                    else lerp(MaterialTheme.colorScheme.surfaceContainerLow, borderColor, .13f)
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Schedule, null, Modifier.size(15.dp))
+                    Text(countdown, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            goal.remainingDurationMinutes?.let { remainingDuration ->
+                Text(
+                    if (remainingDuration == 0) "Duration goal met" else "${formatDuration(remainingDuration)} left to log",
+                    modifier = Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         if (!event.lastNote.isNullOrBlank() || event.lastDurationMinutes != null) {
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HorizontalDivider(Modifier.padding(top = 10.dp, bottom = 8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                 if (!event.lastNote.isNullOrBlank()) {
+                    Icon(Icons.Outlined.Description, null, Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         event.lastNote, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2, overflow = TextOverflow.Ellipsis
@@ -794,8 +862,8 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
     val filtered = remember(entries, query) { if (query.isBlank()) entries else entries.filter { it.note.contains(query.trim(), true) }.take(5) }
 
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(
-            title = { Text(event?.name ?: "Event", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        topBar = { TopAppBar(
+            title = { LogyTitle(event?.name ?: "Event") },
             navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
             actions = {
                 IconButton(onClick = { event?.let { current -> viewModel.setEventArchived(current.id, !current.archived); goBack() } }) {
@@ -805,7 +873,7 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
                 IconButton(onClick = { deletingEvent = true }) { Icon(Icons.Outlined.Delete, "Delete event") }
             }
         ) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Log") }) }
+        floatingActionButton = { AddAction("Log") { adding = true } }
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
@@ -813,34 +881,45 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             event?.let { current -> item {
-                Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Color(current.color))) {
-                    Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                        Text("LAST LOGGED", color = Color.White.copy(alpha = .76f), style = MaterialTheme.typography.labelMedium)
-                        Text(formatElapsed(entries.firstOrNull()?.occurredAt), color = Color.White, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                        Text("${entries.size} logs  •  ${current.category}", color = Color.White.copy(alpha = .9f))
+                val colors = MaterialTheme.colorScheme
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = lerp(colors.surface, Color(current.color), .19f),
+                        contentColor = colors.onSurface
+                    )
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Last logged", style = MaterialTheme.typography.labelLarge)
+                        Text(formatElapsed(entries.firstOrNull()?.occurredAt), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text("${entries.size} logs  •  ${current.category}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
                 current.goalIntervalDays?.let { days ->
                     Card(
                         modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, colors.outlineVariant),
+                        colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
                     ) {
-                        Column(
-                            Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text("Logging goal", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                if (days == 1) "Log every day" else "Log every $days days",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            current.goalDurationMinutes?.let { minutes ->
+                        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Icon(Icons.Outlined.TrackChanges, null, tint = colors.primary)
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text("Logging goal", style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Log at least ${formatDuration(minutes)} per interval",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (days == 1) "Log every day" else "Log every $days days",
+                                    style = MaterialTheme.typography.bodyMedium
                                 )
+                                current.goalDurationMinutes?.let { minutes ->
+                                    Text(
+                                        "Log at least ${formatDuration(minutes)} per interval",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -849,7 +928,8 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
                     value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                     leadingIcon = { Icon(Icons.Outlined.Search, null) },
                     trailingIcon = if (query.isNotEmpty()) {{ IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear") } }} else null,
-                    placeholder = { Text("Search notes in this event") }, singleLine = true, shape = RoundedCornerShape(20.dp)
+                    placeholder = { Text("Search notes in this event") }, singleLine = true,
+                    shape = MaterialTheme.shapes.medium, colors = searchFieldColors()
                 )
             } }
             if (filtered.isEmpty()) item { EmptyHistory(hasQuery = query.isNotBlank()) { adding = true } }
@@ -892,20 +972,38 @@ private fun EmptyHistory(hasQuery: Boolean, add: () -> Unit) {
 
 @Composable
 private fun EntryCard(entry: EventEntry, edit: () -> Unit, delete: () -> Unit) {
-    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(formatDateTime(entry.occurredAt), fontWeight = FontWeight.SemiBold)
-                if (entry.note.isNotBlank()) Text(entry.note, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
-                if (entry.durationMinutes != null || !entry.active) {
-                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        entry.durationMinutes?.let { Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Outlined.Timer, null, Modifier.size(15.dp)); Text(formatDuration(it), Modifier.padding(start = 5.dp), style = MaterialTheme.typography.labelMedium) } }
-                        if (!entry.active) LabelPill("Inactive")
+    val colors = MaterialTheme.colorScheme
+    Box(Modifier.fillMaxWidth().drawBehind {
+        val x = 5.dp.toPx()
+        val y = 23.dp.toPx()
+        drawLine(colors.outlineVariant, Offset(x, 0f), Offset(x, size.height + 10.dp.toPx()), 1.dp.toPx())
+        drawCircle(colors.surface, 5.dp.toPx(), Offset(x, y))
+        drawCircle(colors.primary, 3.dp.toPx(), Offset(x, y))
+    }) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(start = 18.dp),
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    if (entry.note.isNotBlank()) Text(entry.note, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    val timestamp = formatDateTime(entry.occurredAt)
+                    val duration = entry.durationMinutes?.let(::formatDuration)
+                    Text(
+                        if (duration == null) timestamp else "$timestamp • $duration",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                    if (!entry.active) {
+                        Spacer(Modifier.height(4.dp))
+                        LabelPill("Inactive")
                     }
                 }
+                IconButton(onClick = edit) { Icon(Icons.Outlined.Edit, "Edit log") }
+                IconButton(onClick = delete) { Icon(Icons.Outlined.Delete, "Delete log", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            IconButton(onClick = edit) { Icon(Icons.Outlined.Edit, "Edit log") }
-            IconButton(onClick = delete) { Icon(Icons.Outlined.Delete, "Delete log", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }
@@ -937,10 +1035,13 @@ private fun EntryDialog(initial: EventEntry?, existingEntries: List<EventEntry>,
         }, calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH)).show()
     }
     AlertDialog(
-        onDismissRequest = dismiss, icon = { Icon(Icons.Outlined.Schedule, null) },
-        title = { Text(if (initial == null) "Add log" else "Edit log") },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            OutlinedButton(onClick = ::chooseTime, modifier = Modifier.fillMaxWidth()) { Text(formatDateTime(timestamp)) }
+        onDismissRequest = dismiss,
+        title = { LogyTitle(if (initial == null) "Add log" else "Edit log") },
+        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            OutlinedButton(onClick = ::chooseTime, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
+                Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
+                Text(formatDateTime(timestamp), Modifier.padding(start = 8.dp))
+            }
             ExposedDropdownMenuBox(
                 expanded = suggestionsExpanded && suggestions.isNotEmpty(),
                 onExpandedChange = { if (suggestions.isNotEmpty()) suggestionsExpanded = it }
@@ -949,7 +1050,7 @@ private fun EntryDialog(initial: EventEntry?, existingEntries: List<EventEntry>,
                     value = note,
                     onValueChange = { note = it; suggestionsExpanded = true },
                     label = { Text("Note (optional)") },
-                    minLines = 3,
+                    minLines = 2,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                     keyboardActions = KeyboardActions(onNext = { hoursFocus.requestFocus() }),
                     trailingIcon = if (suggestions.isNotEmpty()) {{ ExposedDropdownMenuDefaults.TrailingIcon(suggestionsExpanded) }} else null,
@@ -1003,8 +1104,8 @@ private fun ArchivedEventsScreen(viewModel: LogyViewModel, goBack: () -> Unit) {
     val archived = remember(events) { events.filter { it.archived }.sortedBy { it.name.lowercase() } }
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Archived events") },
+            TopAppBar(
+                title = { LogyTitle("Archived events") },
                 navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }
             )
         }
@@ -1047,18 +1148,20 @@ private fun CategoriesScreen(viewModel: LogyViewModel, goBack: () -> Unit) {
     var editing by remember { mutableStateOf<EventCategory?>(null) }
     var deleting by remember { mutableStateOf<EventCategory?>(null) }
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text("Categories") }, navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }) },
-        floatingActionButton = { ExtendedFloatingActionButton(onClick = { adding = true }, icon = { Icon(Icons.Outlined.Add, null) }, text = { Text("Category") }) }
+        topBar = { TopAppBar(title = { LogyTitle("Categories") }, navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }) },
+        floatingActionButton = { AddAction("Category") { adding = true } }
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item { Text("Organize events with reusable categories.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            items(categories, key = { it.name }) { category ->
-                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(38.dp).clip(CircleShape).background(Color(category.color)))
-                        Text(category.name, Modifier.weight(1f).padding(start = 14.dp), fontWeight = FontWeight.SemiBold)
-                        IconButton(onClick = { editing = category }) { Icon(Icons.Outlined.Edit, "Edit category") }
-                        if (category.name != "General") IconButton(onClick = { deleting = category }) { Icon(Icons.Outlined.Delete, "Delete category") }
+            item {
+                Card(shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                    categories.forEachIndexed { index, category ->
+                        if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp))
+                        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(32.dp).clip(MaterialTheme.shapes.extraSmall).background(Color(category.color)))
+                            Text(category.name, Modifier.weight(1f).padding(start = 14.dp), fontWeight = FontWeight.SemiBold)
+                            IconButton(onClick = { editing = category }) { Icon(Icons.Outlined.Edit, "Edit category") }
+                            if (category.name != "General") IconButton(onClick = { deleting = category }) { Icon(Icons.Outlined.Delete, "Delete category") }
+                        }
                     }
                 }
             }
@@ -1126,21 +1229,23 @@ private fun SettingsScreen(
         else permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
     }
 
-    Scaffold(topBar = { CenterAlignedTopAppBar(title = { Text("Settings") }, navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }) }) { padding ->
-        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Scaffold(topBar = { TopAppBar(title = { LogyTitle("Settings") }, navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }) }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
-                Text("Appearance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { ThemeMode.entries.forEach { mode ->
-                    if (mode == theme) Button(onClick = { onTheme(mode) }, modifier = Modifier.weight(1f)) { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) }
-                    else OutlinedButton(onClick = { onTheme(mode) }, modifier = Modifier.weight(1f)) { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) }
-                } }
+                SettingsGroup("Appearance") {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        ThemeMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                selected = mode == theme,
+                                onClick = { onTheme(mode) },
+                                shape = SegmentedButtonDefaults.itemShape(index, ThemeMode.entries.size),
+                                icon = {}
+                            ) { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) }
+                        }
+                    }
+                }
             }
-            item { HorizontalDivider() }
-            item {
-                Text("Security", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Protect local data when Logy is opened or resumed.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
+            item { SettingsGroup("Security") {
                 SettingsAction(
                     Icons.Outlined.Lock,
                     if (hasPin) "Change login PIN" else "Set login PIN",
@@ -1173,12 +1278,8 @@ private fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     SettingsAction(Icons.Outlined.Delete, "Remove login PIN", "Turn off PIN and biometric app lock") { removingPin = true }
                 }
-            }
-            item { HorizontalDivider() }
-            item {
-                Text("Updates", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Check GitHub Releases and install updates without copying APK files.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
+            } }
+            item { SettingsGroup("Updates") {
                 SettingsAction(
                     Icons.Outlined.SystemUpdate,
                     if (checking) "Checking GitHub…" else "Check for updates",
@@ -1193,18 +1294,15 @@ private fun SettingsScreen(
                     }
                 }
                 updateMessage?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary) }
-            }
-            item { HorizontalDivider() }
-            item {
-                Text("Your data", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Your events and logs stay on this device and are never uploaded.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(16.dp))
+            } }
+            item { SettingsGroup("Your data") {
                 SettingsAction(Icons.Outlined.Download, "Export CSV backup", "Save categories, events, logs, and durations", export)
-                Spacer(Modifier.height(10.dp))
+                HorizontalDivider()
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
+            } }
+            item {
+                Text("Logy 4.0", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            item { HorizontalDivider() }
-            item { Text("Logy 3.5", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 
@@ -1331,11 +1429,31 @@ private fun PinRemoveDialog(verifyPin: (String) -> Boolean, dismiss: () -> Unit,
 }
 
 @Composable
-private fun SettingsAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, action: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = action), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            FilledIconButton(onClick = action) { Icon(icon, null) }
-            Column(Modifier.padding(start = 14.dp)) { Text(title, fontWeight = FontWeight.SemiBold); Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            content()
         }
+    }
+}
+
+@Composable
+private fun SettingsAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, action: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = action).padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
