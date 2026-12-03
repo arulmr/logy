@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
@@ -1038,9 +1039,21 @@ private fun EntryDialog(initial: EventEntry?, existingEntries: List<EventEntry>,
         onDismissRequest = dismiss,
         title = { LogyTitle(if (initial == null) "Add log" else "Edit log") },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-            OutlinedButton(onClick = ::chooseTime, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.small) {
-                Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
-                Text(formatDateTime(timestamp), Modifier.padding(start = 8.dp))
+            Surface(
+                shape = MaterialTheme.shapes.small,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = ::chooseTime, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
+                        Text(formatDateTime(timestamp), Modifier.padding(start = 8.dp))
+                    }
+                    if (initial == null) {
+                        IconButton(onClick = { timestamp = System.currentTimeMillis() }) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Use current date and time")
+                        }
+                    }
+                }
             }
             ExposedDropdownMenuBox(
                 expanded = suggestionsExpanded && suggestions.isNotEmpty(),
@@ -1301,7 +1314,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.0", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.1", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
