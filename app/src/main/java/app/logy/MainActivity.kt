@@ -595,9 +595,29 @@ private fun EventRow(
                 hours > 0 -> "Next log due in ${hours}h ${minutes}m"
                 else -> "Next log due in ${minutes}m"
             }
-            Text(countdown, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val goalSummary = goal.remainingDurationMinutes?.let { minutes ->
+                if (minutes == 0) "$countdown • Duration goal met"
+                else "$countdown • ${formatDuration(minutes)} left to log"
+            } ?: countdown
+            Text(goalSummary, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!event.lastNote.isNullOrBlank()) Text(event.lastNote, Modifier.padding(end = 8.dp, top = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!event.lastNote.isNullOrBlank() || event.lastDurationMinutes != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!event.lastNote.isNullOrBlank()) {
+                    Text(
+                        event.lastNote, Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                event.lastDurationMinutes?.let { minutes ->
+                    Text(
+                        formatDuration(minutes),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
         if (searching && matches.isNotEmpty()) {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 matches.take(3).forEach { log ->
@@ -1184,7 +1204,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             }
             item { HorizontalDivider() }
-            item { Text("Logy 3.4", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("Logy 3.5", fontWeight = FontWeight.SemiBold); Text("Private, local-first, and made for your moments.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 

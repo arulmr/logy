@@ -62,7 +62,8 @@ data class EventSummary(
     @ColumnInfo(name = "entry_count") val entryCount: Int,
     val archived: Boolean = false,
     @ColumnInfo(name = "goal_interval_days") val goalIntervalDays: Int? = null,
-    @ColumnInfo(name = "goal_duration_minutes") val goalDurationMinutes: Int? = null
+    @ColumnInfo(name = "goal_duration_minutes") val goalDurationMinutes: Int? = null,
+    @ColumnInfo(name = "last_duration_minutes") val lastDurationMinutes: Int? = null
 )
 
 @Dao
@@ -71,6 +72,7 @@ interface LogyDao {
         SELECT e.*,
           (SELECT n.occurred_at FROM entries n WHERE n.event_id = e.id ORDER BY n.occurred_at DESC, n.id DESC LIMIT 1) AS last_entry,
           (SELECT n.note FROM entries n WHERE n.event_id = e.id ORDER BY n.occurred_at DESC, n.id DESC LIMIT 1) AS last_note,
+          (SELECT n.duration_minutes FROM entries n WHERE n.event_id = e.id ORDER BY n.occurred_at DESC, n.id DESC LIMIT 1) AS last_duration_minutes,
           (SELECT COUNT(*) FROM entries n WHERE n.event_id = e.id) AS entry_count
         FROM events e ORDER BY COALESCE(last_entry, e.created_at) DESC
     """)

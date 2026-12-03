@@ -18,7 +18,11 @@ fun applySearchResultTimestamps(
     val newestMatch = matchingLogs[event.id].orEmpty().maxWithOrNull(
         compareBy<EventEntry> { it.occurredAt }.thenBy { it.id }
     )
-    event.copy(lastEntry = newestMatch?.occurredAt, lastNote = newestMatch?.note)
+    event.copy(
+        lastEntry = newestMatch?.occurredAt,
+        lastNote = newestMatch?.note,
+        lastDurationMinutes = newestMatch?.durationMinutes
+    )
 }
 
 fun applyEventListOptions(

@@ -9,6 +9,18 @@ class EventGoalTest {
     private val event = EventSummary(1, "Exercise", "General", 0, day, null, null, 0, goalIntervalDays = 7)
 
     @Test
+    fun durationRemainingIsAvailableAlongsideTimingWarnings() {
+        val goal = event.copy(goalDurationMinutes = 90)
+        val log = EventEntry(eventId = 1, occurredAt = 2 * day, durationMinutes = 60)
+        val progress = eventGoalProgress(goal, listOf(log), 8 * day)
+
+        assertEquals(EventGoalStatus.RED, progress?.status)
+        assertEquals(30, progress?.remainingDurationMinutes)
+        assertEquals(0, eventGoalProgress(goal, listOf(log.copy(durationMinutes = 120)), 8 * day)?.remainingDurationMinutes)
+        assertNull(eventGoalProgress(event, listOf(log), 8 * day)?.remainingDurationMinutes)
+    }
+
+    @Test
     fun countdownUsesTheLatestLogAndUpdatesAtMinuteBoundaries() {
         val log = EventEntry(eventId = 1, occurredAt = 3 * day + 12_345)
         val due = log.occurredAt + 7 * day

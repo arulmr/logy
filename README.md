@@ -1,4 +1,4 @@
-# Logy 3.4
+# Logy 3.5
 
 Logy is a private, local-first Android app for remembering when things happened.
 
@@ -13,6 +13,7 @@ Logy is a private, local-first Android app for remembering when things happened.
 - Archive events to hide them from the home screen and search, then restore them later
 - Set a logging interval and an optional minimum duration per event, with home-screen warning borders
 - See the time until the next log is due, down to the minute, on the home screen
+- See the remaining goal duration and the latest log's duration on home cards
 - See the configured logging interval and optional minimum duration in event details
 - Mark logs active or inactive; new logs are active by default
 - Add logs directly from the home screen
