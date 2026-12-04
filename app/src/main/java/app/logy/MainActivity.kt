@@ -550,9 +550,15 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
         categories = categories, initial = null, dismiss = { addingEvent = false },
         save = { event -> viewModel.saveEvent(event); addingEvent = false }
     )
-    loggingEventId?.let { id ->
-        EntryDialog(initial = null, existingEntries = allEntries.filter { it.eventId in activeEventIds }, dismiss = { loggingEventId = null }) { time, note, duration, active ->
-            viewModel.addEntry(id, time, note, duration, active); loggingEventId = null
+    activeEvents.firstOrNull { it.id == loggingEventId }?.let { event ->
+        EntryDialog(
+            title = event.name,
+            initial = null,
+            existingEntries = allEntries.filter { it.eventId in activeEventIds },
+            dismiss = { loggingEventId = null }
+        ) { time, note, duration, active ->
+            viewModel.addEntry(event.id, time, note, duration, active)
+            loggingEventId = null
         }
     }
     if (choosingDates) DateRangeDialog(
@@ -957,8 +963,18 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
         }
     }
 
-    if (adding) EntryDialog(null, suggestionEntries, { adding = false }) { time, note, duration, active -> viewModel.addEntry(id, time, note, duration, active); adding = false }
-    editingEntry?.let { entry -> EntryDialog(entry, suggestionEntries, { editingEntry = null }) { time, note, duration, active -> viewModel.updateEntry(entry, time, note, duration, active); editingEntry = null } }
+    if (adding) event?.let { current ->
+        EntryDialog(current.name, null, suggestionEntries, { adding = false }) { time, note, duration, active ->
+            viewModel.addEntry(id, time, note, duration, active)
+            adding = false
+        }
+    }
+    editingEntry?.let { entry ->
+        EntryDialog("Edit log", entry, suggestionEntries, { editingEntry = null }) { time, note, duration, active ->
+            viewModel.updateEntry(entry, time, note, duration, active)
+            editingEntry = null
+        }
+    }
     deletingEntry?.let { entry -> AlertDialog(
         onDismissRequest = { deletingEntry = null }, title = { Text("Delete this log?") },
         text = { Text("This log will be permanently removed. This action cannot be undone.") },
@@ -1030,7 +1046,13 @@ private fun EntryCard(entry: EventEntry, edit: () -> Unit, delete: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EntryDialog(initial: EventEntry?, existingEntries: List<EventEntry>, dismiss: () -> Unit, save: (Long, String, Int?, Boolean) -> Unit) {
+private fun EntryDialog(
+    title: String,
+    initial: EventEntry?,
+    existingEntries: List<EventEntry>,
+    dismiss: () -> Unit,
+    save: (Long, String, Int?, Boolean) -> Unit
+) {
     var note by remember(initial) {
         val value = initial?.note.orEmpty()
         mutableStateOf(TextFieldValue(value, selection = TextRange(value.length)))
@@ -1056,7 +1078,15 @@ private fun EntryDialog(initial: EventEntry?, existingEntries: List<EventEntry>,
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { LogyTitle(if (initial == null) "Add log" else "Edit log") },
+        title = {
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(13.dp)) {
             Surface(
                 shape = MaterialTheme.shapes.small,
@@ -1333,7 +1363,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.2", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.3", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
