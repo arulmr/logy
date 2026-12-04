@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
@@ -424,11 +425,12 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
     }
     val activeEvents = remember(events) { events.filterNot { it.archived } }
     val hasGoals = activeEvents.any { it.goalIntervalDays != null }
+    val hasLogs = activeEvents.any { it.lastEntry != null }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(hasGoals, allEntries) {
-        while (hasGoals) {
+    LaunchedEffect(hasGoals, hasLogs, allEntries) {
+        while (hasGoals || hasLogs) {
             now = System.currentTimeMillis()
-            delay(1_000)
+            delay(if (hasGoals) 1_000 else 15_000)
         }
     }
     val entriesByEvent = remember(hasGoals, allEntries) {
@@ -537,6 +539,7 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                     displayedDuration = if (hasDateRange) logs.sumOf { it.durationMinutes ?: 0 } else null,
                     periodSelected = hasDateRange,
                     goal = eventGoalProgress(event, entriesByEvent[event.id].orEmpty(), now),
+                    now = now,
                     open = { openEvent(event.id) }, addLog = { loggingEventId = event.id }
                 )
             }
@@ -591,6 +594,7 @@ private fun EventRow(
     displayedDuration: Int?,
     periodSelected: Boolean,
     goal: EventGoalProgress?,
+    now: Long,
     open: () -> Unit,
     addLog: () -> Unit
 ) {
@@ -618,14 +622,29 @@ private fun EventRow(
             Column(Modifier.weight(1f)) {
                 Text(event.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 event.lastEntry?.let { timestamp ->
-                    Text(
-                        formatDateTime(timestamp),
+                    Row(
                         modifier = Modifier.clip(MaterialTheme.shapes.small)
                             .clickable(onClickLabel = "Add log", onClick = addLog)
                             .padding(vertical = 6.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        event.lastActive?.let { active ->
+                            Icon(
+                                if (active) Icons.Outlined.Check else Icons.Outlined.Close,
+                                contentDescription = if (active) "Active log" else "Inactive log",
+                                modifier = Modifier.size(16.dp),
+                                tint = if (active) {
+                                    if (dark) Color(0xFF85D8A4) else Color(0xFF23663F)
+                                } else MaterialTheme.colorScheme.error
+                            )
+                        }
+                        Text(
+                            formatDateTime(timestamp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             FilledIconButton(
@@ -709,7 +728,7 @@ private fun EventRow(
             )
             Spacer(Modifier.weight(1f))
             Surface(modifier = Modifier.clickable(onClick = addLog), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Text(formatElapsed(event.lastEntry), Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(formatElapsed(event.lastEntry, now), Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
     }
@@ -1314,7 +1333,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.1", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.2", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

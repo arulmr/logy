@@ -21,7 +21,8 @@ fun applySearchResultTimestamps(
     event.copy(
         lastEntry = newestMatch?.occurredAt,
         lastNote = newestMatch?.note,
-        lastDurationMinutes = newestMatch?.durationMinutes
+        lastDurationMinutes = newestMatch?.durationMinutes,
+        lastActive = newestMatch?.active
     )
 }
 
