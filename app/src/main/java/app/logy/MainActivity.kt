@@ -150,6 +150,7 @@ import app.logy.ui.formatDate
 import app.logy.ui.formatDateTime
 import app.logy.ui.formatDuration
 import app.logy.ui.formatElapsed
+import app.logy.ui.parseDurationMinutes
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.io.File
@@ -811,11 +812,7 @@ private fun EventDialog(categories: List<EventCategory>, initial: TrackedEvent?,
     var minutes by remember(initial) { mutableStateOf(initial?.goalDurationMinutes?.rem(60)?.toString().orEmpty()) }
     val intervalDays = interval.toIntOrNull()?.takeIf { it > 0 }
     val durationSet = hours.isNotEmpty() || minutes.isNotEmpty()
-    val hourValue = if (hours.isEmpty()) 0 else hours.toIntOrNull()
-    val minuteValue = if (minutes.isEmpty()) 0 else minutes.toIntOrNull()
-    val duration = if (hourValue != null && minuteValue != null && minuteValue in 0..59) {
-        (hourValue * 60L + minuteValue).takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
-    } else null
+    val duration = parseDurationMinutes(hours, minutes)?.takeIf { it > 0 }
     val validGoal = (interval.isEmpty() || intervalDays != null) &&
         (intervalDays == null || !durationSet || duration != null)
     var expanded by remember { mutableStateOf(false) }
@@ -862,7 +859,7 @@ private fun EventDialog(categories: List<EventCategory>, initial: TrackedEvent?,
                     )
                 }
                 if (durationSet && duration == null) {
-                    Text("Enter a positive duration with minutes from 0 to 59, or leave both fields blank.", color = MaterialTheme.colorScheme.error)
+                    Text("Enter a positive duration within the supported range, or leave both fields blank.", color = MaterialTheme.colorScheme.error)
                 }
             }
         } },
@@ -1087,10 +1084,8 @@ private fun EntryDialog(
     val hoursFocus = remember { FocusRequester() }
     val minutesFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val hoursValue = hours.toIntOrNull() ?: 0
-    val minutesValue = minutes.toIntOrNull() ?: 0
+    val duration = parseDurationMinutes(hours, minutes)
     val suggestions = remember(existingEntries, note.text) { matchingNoteSuggestions(existingEntries, note.text) }
-    val durationValid = hoursValue >= 0 && minutesValue in 0..59 && (hours.isBlank() || hours.toIntOrNull() != null) && (minutes.isBlank() || minutes.toIntOrNull() != null)
     fun chooseTime() {
         val calendar = Calendar.getInstance().apply { timeInMillis = timestamp }
         DatePickerDialog(context, { _, year, month, day ->
@@ -1161,11 +1156,13 @@ private fun EntryDialog(
                 )
                 OutlinedTextField(
                     minutes, { minutes = it.filter(Char::isDigit) }, label = { Text("Minutes") }, singleLine = true,
-                    isError = minutesValue !in 0..59,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { keyboardController?.hide() }),
                     modifier = Modifier.weight(1f).focusRequester(minutesFocus)
                 )
+            }
+            if (duration == null) {
+                Text("The total duration is too large.", color = MaterialTheme.colorScheme.error)
             }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { active = !active }.padding(vertical = 2.dp),
@@ -1176,7 +1173,12 @@ private fun EntryDialog(
             }
         } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-        confirmButton = { Button(onClick = { val total = hoursValue * 60 + minutesValue; save(timestamp, note.text, total.takeIf { it > 0 }, active) }, enabled = durationValid) { Text("Save") } }
+        confirmButton = {
+            Button(
+                onClick = { duration?.let { save(timestamp, note.text, it.takeIf { total -> total > 0 }, active) } },
+                enabled = duration != null
+            ) { Text("Save") }
+        }
     )
 }
 
@@ -1384,7 +1386,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.5", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.6", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

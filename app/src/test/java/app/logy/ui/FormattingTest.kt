@@ -1,9 +1,20 @@
 package app.logy.ui
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class FormattingTest {
+    @Test
+    fun durationAcceptsMinutesAbove59AndNormalizesThem() {
+        assertEquals(145, parseDurationMinutes("1", "85"))
+        assertEquals("2h 25m", parseDurationMinutes("1", "85")?.let(::formatDuration))
+        assertEquals(85, parseDurationMinutes("", "85"))
+        assertEquals(0, parseDurationMinutes("", ""))
+        assertNull(parseDurationMinutes("35791394", "8"))
+        assertNull(parseDurationMinutes("0", "-1"))
+    }
+
     @Test
     fun elapsedLabelsIncludeDaysHoursAndMinutes() {
         val now = 3_000_000_000L

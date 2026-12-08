@@ -26,6 +26,14 @@ fun formatElapsed(time: Long?, now: Long = System.currentTimeMillis()): String {
     return if (time > now) "in $duration" else "$duration ago"
 }
 
+internal fun parseDurationMinutes(hours: String, minutes: String): Int? {
+    val hoursValue = hours.ifEmpty { "0" }.toIntOrNull() ?: return null
+    val minutesValue = minutes.ifEmpty { "0" }.toIntOrNull() ?: return null
+    if (hoursValue < 0 || minutesValue < 0) return null
+    val total = hoursValue * 60L + minutesValue
+    return total.takeIf { it <= Int.MAX_VALUE }?.toInt()
+}
+
 fun formatDuration(totalMinutes: Int): String {
     val hours = totalMinutes / 60
     val minutes = totalMinutes % 60
