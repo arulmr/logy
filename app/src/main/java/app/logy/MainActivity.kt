@@ -24,6 +24,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -591,6 +593,7 @@ private fun searchFieldColors() = OutlinedTextFieldDefaults.colors(
     unfocusedBorderColor = Color.Transparent
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EventRow(
     event: EventSummary,
@@ -721,7 +724,12 @@ private fun EventRow(
                 if (matches.size > 3) Text("+${matches.size - 3} more matching logs", style = MaterialTheme.typography.labelSmall)
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+        FlowRow(
+            Modifier.fillMaxWidth().padding(top = 9.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically
+        ) {
             LabelPill(event.category)
             Text(
                 when {
@@ -729,10 +737,9 @@ private fun EventRow(
                     periodSelected -> "$displayedLogCount logs • ${formatDuration(displayedDuration ?: 0)} total"
                     else -> "$displayedLogCount ${if (displayedLogCount == 1) "log" else "logs"}"
                 },
-                Modifier.padding(start = 10.dp), style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.weight(1f))
             Surface(modifier = Modifier.clickable(onClick = addLog), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(formatElapsed(event.lastEntry, now), Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -874,6 +881,14 @@ private fun EventDialog(categories: List<EventCategory>, initial: TrackedEvent?,
 private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit) {
     val event by remember(id) { viewModel.event(id) }.collectAsStateWithLifecycle(initialValue = null)
     val entries by remember(id) { viewModel.entries(id) }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val latestTimestamp = entries.firstOrNull()?.occurredAt
+    var now by remember(id) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(latestTimestamp) {
+        while (latestTimestamp != null) {
+            now = System.currentTimeMillis()
+            delay(15_000)
+        }
+    }
     val allEntries by viewModel.allEntries.collectAsStateWithLifecycle()
     val allEvents by viewModel.events.collectAsStateWithLifecycle()
     val activeEventIds = remember(allEvents) { allEvents.filterNot { it.archived }.mapTo(mutableSetOf()) { it.id } }
@@ -917,7 +932,7 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Last logged", style = MaterialTheme.typography.labelLarge)
-                        Text(formatElapsed(entries.firstOrNull()?.occurredAt), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Text(formatElapsed(latestTimestamp, now), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         Text("${entries.size} logs  •  ${current.category}", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
@@ -1363,7 +1378,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.3", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.4", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

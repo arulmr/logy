@@ -13,15 +13,16 @@ fun formatDate(time: Long): String =
 
 fun formatElapsed(time: Long?, now: Long = System.currentTimeMillis()): String {
     if (time == null) return "No entries yet"
-    val seconds = abs(now - time) / 1000
-    if (seconds < 60) return if (time > now) "in <1m" else "just now"
-    val duration = when {
-        seconds < 3_600 -> "${seconds / 60}m"
-        seconds < 86_400 -> "${seconds / 3_600}h"
-        seconds < 2_592_000 -> "${seconds / 86_400}d"
-        seconds < 31_536_000 -> "${seconds / 2_592_000}mo"
-        else -> "${seconds / 31_536_000}y"
-    }
+    val totalMinutes = abs(now - time) / 60_000
+    if (totalMinutes == 0L) return if (time > now) "in <1m" else "just now"
+    val days = totalMinutes / 1_440
+    val hours = totalMinutes / 60 % 24
+    val minutes = totalMinutes % 60
+    val duration = buildList {
+        if (days > 0) add("${days}d")
+        if (hours > 0) add("${hours}h")
+        if (minutes > 0) add("${minutes}m")
+    }.joinToString(" ")
     return if (time > now) "in $duration" else "$duration ago"
 }
 

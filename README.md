@@ -1,4 +1,4 @@
-# Logy 4.3
+# Logy 4.4
 
 Logy is a private, local-first Android app for remembering when things happened.
 

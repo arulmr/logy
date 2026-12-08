@@ -5,6 +5,15 @@ import org.junit.Test
 
 class FormattingTest {
     @Test
+    fun elapsedLabelsIncludeDaysHoursAndMinutes() {
+        val now = 3_000_000_000L
+        val sample = (24 * 60 + 3 * 60 + 42) * 60_000L
+        assertEquals("1d 3h 42m ago", formatElapsed(now - sample, now))
+        assertEquals("in 1d 3h 42m", formatElapsed(now + sample, now))
+        assertEquals("35d 2m ago", formatElapsed(now - (35 * 1_440 + 2) * 60_000L, now))
+    }
+
+    @Test
     fun elapsedLabelsDistinguishPastAndFuture() {
         val now = 10_000_000L
         assertEquals("in 1h", formatElapsed(now + 3_600_000, now))
