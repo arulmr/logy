@@ -724,22 +724,28 @@ private fun EventRow(
                 if (matches.size > 3) Text("+${matches.size - 3} more matching logs", style = MaterialTheme.typography.labelSmall)
             }
         }
-        FlowRow(
+        Row(
             Modifier.fillMaxWidth().padding(top = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            itemVerticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            LabelPill(event.category)
-            Text(
-                when {
-                    searching -> "$displayedLogCount matching ${if (displayedLogCount == 1) "log" else "logs"}"
-                    periodSelected -> "$displayedLogCount logs • ${formatDuration(displayedDuration ?: 0)} total"
-                    else -> "$displayedLogCount ${if (displayedLogCount == 1) "log" else "logs"}"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            FlowRow(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                LabelPill(event.category)
+                Text(
+                    when {
+                        searching -> "$displayedLogCount matching ${if (displayedLogCount == 1) "log" else "logs"}"
+                        periodSelected -> "$displayedLogCount logs • ${formatDuration(displayedDuration ?: 0)} total"
+                        else -> "$displayedLogCount ${if (displayedLogCount == 1) "log" else "logs"}"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Surface(modifier = Modifier.clickable(onClick = addLog), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(formatElapsed(event.lastEntry, now), Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
@@ -1378,7 +1384,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.4", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.5", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
