@@ -633,9 +633,7 @@ private fun EventRow(
                 Text(event.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 event.lastEntry?.let { timestamp ->
                     Row(
-                        modifier = Modifier.clip(MaterialTheme.shapes.small)
-                            .clickable(onClickLabel = "Add log", onClick = addLog)
-                            .padding(vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -747,7 +745,7 @@ private fun EventRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Surface(modifier = Modifier.clickable(onClick = addLog), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Surface(modifier = Modifier.clickable(onClickLabel = "Add log", onClick = addLog), shape = RoundedCornerShape(50), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(formatElapsed(event.lastEntry, now), Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -1386,7 +1384,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.6", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.7", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
