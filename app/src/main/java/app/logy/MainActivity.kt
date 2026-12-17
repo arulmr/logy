@@ -37,8 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,7 +85,6 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -120,8 +117,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -1013,7 +1010,7 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
         }
     }
     transfer?.let { request ->
-        TransferLogDialog(request, destinations, dismiss = { transfer = null }) { destination ->
+        TransferLogDialog(request, categories, destinations, dismiss = { transfer = null }) { destination ->
             transfer = null
             viewModel.transferEntry(request.entry, destination.id, request.move) { transferred ->
                 val message = when {
@@ -1048,12 +1045,21 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
 @Composable
 private fun TransferLogDialog(
     transfer: LogTransfer,
+    categories: List<EventCategory>,
     destinations: List<EventSummary>,
     dismiss: () -> Unit,
     confirm: (EventSummary) -> Unit
 ) {
+    var category by remember(transfer) { mutableStateOf<String?>(null) }
     var selectedId by remember(transfer) { mutableStateOf<Long?>(null) }
-    val selected = destinations.firstOrNull { it.id == selectedId }
+    val categoryOptions = remember(categories, destinations) {
+        (categories.map { it.name } + destinations.map { it.category })
+            .distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+    val eligibleEvents = remember(destinations, category) {
+        if (category == null) destinations else destinations.filter { it.category == category }
+    }
+    val selected = eligibleEvents.firstOrNull { it.id == selectedId }
     val action = if (transfer.move) "Move" else "Copy"
     AlertDialog(
         onDismissRequest = dismiss,
@@ -1062,34 +1068,99 @@ private fun TransferLogDialog(
             if (destinations.isEmpty()) {
                 Text("Create another event to use as the destination.")
             } else {
-                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp).selectableGroup()) {
-                    items(destinations, key = { it.id }) { event ->
-                        Row(
-                            Modifier.fillMaxWidth().selectable(
-                                selected = event.id == selectedId,
-                                role = Role.RadioButton,
-                                onClick = { selectedId = event.id }
-                            ).padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = event.id == selectedId, onClick = null)
-                            Column(Modifier.weight(1f)) {
-                                Text(event.name, style = MaterialTheme.typography.bodyLarge)
-                                Text(
-                                    if (event.archived) "${event.category} · Archived" else event.category,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    TransferDropdown(
+                        label = "Category",
+                        placeholder = "Search categories",
+                        value = category ?: "All categories",
+                        options = listOf<String?>(null) + categoryOptions,
+                        optionLabel = { it ?: "All categories" },
+                        emptyMessage = "No matching categories",
+                        onSelect = { chosen ->
+                            category = chosen
+                            if (chosen != null && selected?.category != chosen) selectedId = null
                         }
-                    }
+                    )
+                    TransferDropdown(
+                        label = "Destination event",
+                        placeholder = "Search events",
+                        value = selected?.name.orEmpty(),
+                        options = eligibleEvents,
+                        optionLabel = { it.name },
+                        optionDetail = { if (it.archived) "${it.category} · Archived" else it.category },
+                        emptyMessage = if (eligibleEvents.isEmpty()) "No destination events in this category" else "No matching events",
+                        onSelect = { selectedId = it.id }
+                    )
                 }
             }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
         confirmButton = { Button(onClick = { selected?.let(confirm) }, enabled = selected != null) { Text(action) } }
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> TransferDropdown(
+    label: String,
+    placeholder: String,
+    value: String,
+    options: List<T>,
+    optionLabel: (T) -> String,
+    optionDetail: (T) -> String? = { null },
+    emptyMessage: String,
+    onSelect: (T) -> Unit
+) {
+    var query by remember { mutableStateOf<String?>(null) }
+    val expanded = query != null
+    val focusManager = LocalFocusManager.current
+    val search = query.orEmpty().trim()
+    val visibleOptions = if (search.isEmpty()) options
+    else options.filter { optionLabel(it).contains(search, ignoreCase = true) }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { query = if (it) "" else null }
+    ) {
+        OutlinedTextField(
+            value = query ?: value,
+            onValueChange = { query = it },
+            label = { Text(label) },
+            placeholder = { Text(placeholder) },
+            singleLine = true,
+            trailingIcon = {
+                ExposedDropdownMenuDefaults.TrailingIcon(
+                    expanded = expanded,
+                    modifier = Modifier.menuAnchor(MenuAnchorType.SecondaryEditable)
+                )
+            },
+            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryEditable).fillMaxWidth()
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { query = null },
+            modifier = Modifier.heightIn(max = 240.dp)
+        ) {
+            if (visibleOptions.isEmpty()) {
+                DropdownMenuItem(text = { Text(emptyMessage) }, onClick = {}, enabled = false)
+            }
+            visibleOptions.forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(optionLabel(option))
+                            optionDetail(option)?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                        }
+                    },
+                    onClick = {
+                        onSelect(option)
+                        query = null
+                        focusManager.clearFocus()
+                    }
+                )
+            }
+        }
+    }
 }
 
 private data class LogTransfer(val entry: EventEntry, val move: Boolean)
@@ -1484,7 +1555,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.8", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.9", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

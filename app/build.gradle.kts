@@ -15,8 +15,8 @@ android {
         applicationId = "app.logy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "4.8.0"
+        versionCode = 22
+        versionName = "4.9.0"
     }
 
     buildTypes {
