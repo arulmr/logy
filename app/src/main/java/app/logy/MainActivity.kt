@@ -32,10 +32,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,6 +58,7 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -83,6 +87,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -116,6 +121,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -900,8 +906,14 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
     var editingEvent by remember { mutableStateOf(false) }
     var editingEntry by remember { mutableStateOf<EventEntry?>(null) }
     var deletingEntry by remember { mutableStateOf<EventEntry?>(null) }
+    var transfer by remember { mutableStateOf<LogTransfer?>(null) }
     var deletingEvent by remember { mutableStateOf(false) }
     val filtered = remember(entries, query) { if (query.isBlank()) entries else entries.filter { it.note.contains(query.trim(), true) }.take(5) }
+    val destinations = remember(allEvents, id) {
+        allEvents.filter { it.id != id }.sortedWith(compareBy<EventSummary>({ it.archived }, { it.name.lowercase() }, { it.id }))
+    }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     Scaffold(
         topBar = { TopAppBar(
@@ -915,7 +927,8 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
                 IconButton(onClick = { deletingEvent = true }) { Icon(Icons.Outlined.Delete, "Delete event") }
             }
         ) },
-        floatingActionButton = { AddAction("Log") { adding = true } }
+        floatingActionButton = { AddAction("Log") { adding = true } },
+        snackbarHost = { SnackbarHost(snackbar) }
     ) { padding ->
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
@@ -975,7 +988,15 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
                 )
             } }
             if (filtered.isEmpty()) item { EmptyHistory(hasQuery = query.isNotBlank()) { adding = true } }
-            items(filtered, key = { it.id }) { entry -> EntryCard(entry, edit = { editingEntry = entry }, delete = { deletingEntry = entry }) }
+            items(filtered, key = { it.id }) { entry ->
+                EntryCard(
+                    entry,
+                    edit = { editingEntry = entry },
+                    copy = { transfer = LogTransfer(entry, move = false) },
+                    move = { transfer = LogTransfer(entry, move = true) },
+                    delete = { deletingEntry = entry }
+                )
+            }
         }
     }
 
@@ -989,6 +1010,19 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
         EntryDialog("Edit log", entry, suggestionEntries, { editingEntry = null }) { time, note, duration, active ->
             viewModel.updateEntry(entry, time, note, duration, active)
             editingEntry = null
+        }
+    }
+    transfer?.let { request ->
+        TransferLogDialog(request, destinations, dismiss = { transfer = null }) { destination ->
+            transfer = null
+            viewModel.transferEntry(request.entry, destination.id, request.move) { transferred ->
+                val message = when {
+                    !transferred -> "The log or destination is no longer available."
+                    request.move -> "Log moved to ${destination.name}."
+                    else -> "Log copied to ${destination.name}."
+                }
+                scope.launch { snackbar.showSnackbar(message) }
+            }
         }
     }
     deletingEntry?.let { entry -> AlertDialog(
@@ -1012,6 +1046,55 @@ private fun DetailScreen(id: Long, viewModel: LogyViewModel, goBack: () -> Unit)
 }
 
 @Composable
+private fun TransferLogDialog(
+    transfer: LogTransfer,
+    destinations: List<EventSummary>,
+    dismiss: () -> Unit,
+    confirm: (EventSummary) -> Unit
+) {
+    var selectedId by remember(transfer) { mutableStateOf<Long?>(null) }
+    val selected = destinations.firstOrNull { it.id == selectedId }
+    val action = if (transfer.move) "Move" else "Copy"
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("$action log to another event") },
+        text = {
+            if (destinations.isEmpty()) {
+                Text("Create another event to use as the destination.")
+            } else {
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp).selectableGroup()) {
+                    items(destinations, key = { it.id }) { event ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = event.id == selectedId,
+                                role = Role.RadioButton,
+                                onClick = { selectedId = event.id }
+                            ).padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = event.id == selectedId, onClick = null)
+                            Column(Modifier.weight(1f)) {
+                                Text(event.name, style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    if (event.archived) "${event.category} · Archived" else event.category,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+        confirmButton = { Button(onClick = { selected?.let(confirm) }, enabled = selected != null) { Text(action) } }
+    )
+}
+
+private data class LogTransfer(val entry: EventEntry, val move: Boolean)
+
+@Composable
 private fun EmptyHistory(hasQuery: Boolean, add: () -> Unit) {
     Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1023,7 +1106,8 @@ private fun EmptyHistory(hasQuery: Boolean, add: () -> Unit) {
 }
 
 @Composable
-private fun EntryCard(entry: EventEntry, edit: () -> Unit, delete: () -> Unit) {
+private fun EntryCard(entry: EventEntry, edit: () -> Unit, copy: () -> Unit, move: () -> Unit, delete: () -> Unit) {
+    var menuExpanded by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxWidth().drawBehind {
         val x = 5.dp.toPx()
@@ -1054,7 +1138,14 @@ private fun EntryCard(entry: EventEntry, edit: () -> Unit, delete: () -> Unit) {
                     }
                 }
                 IconButton(onClick = edit) { Icon(Icons.Outlined.Edit, "Edit log") }
-                IconButton(onClick = delete) { Icon(Icons.Outlined.Delete, "Delete log", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Box {
+                    IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Outlined.MoreVert, "More log actions") }
+                    DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Copy to another event") }, onClick = { menuExpanded = false; copy() })
+                        DropdownMenuItem(text = { Text("Move to another event") }, onClick = { menuExpanded = false; move() })
+                        DropdownMenuItem(text = { Text("Delete log") }, onClick = { menuExpanded = false; delete() })
+                    }
+                }
             }
         }
     }
@@ -1135,9 +1226,18 @@ private fun EntryDialog(
                 ExposedDropdownMenu(expanded = suggestionsExpanded && suggestions.isNotEmpty(), onDismissRequest = { suggestionsExpanded = false }) {
                     suggestions.forEach { suggestion ->
                         DropdownMenuItem(
-                            text = { Text(suggestion, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            text = {
+                                Column {
+                                    Text(suggestion.note, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    suggestion.durationMinutes?.let { duration ->
+                                        Text(formatDuration(duration), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            },
                             onClick = {
-                                note = TextFieldValue(suggestion, selection = TextRange(suggestion.length))
+                                note = TextFieldValue(suggestion.note, selection = TextRange(suggestion.note.length))
+                                hours = suggestion.durationMinutes?.div(60)?.toString().orEmpty()
+                                minutes = suggestion.durationMinutes?.rem(60)?.toString().orEmpty()
                                 suggestionsExpanded = false
                             }
                         )
@@ -1384,7 +1484,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.7", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.8", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

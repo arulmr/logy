@@ -44,6 +44,12 @@ class LogyViewModel(application: Application) : AndroidViewModel(application) {
     fun deleteEvent(event: TrackedEvent) = viewModelScope.launch { dao.deleteEvent(event) }
     fun setEventArchived(id: Long, archived: Boolean) = viewModelScope.launch { dao.setEventArchived(id, archived) }
     fun deleteEntry(entry: EventEntry) = viewModelScope.launch { dao.deleteEntry(entry) }
+    fun transferEntry(entry: EventEntry, destinationId: Long, move: Boolean, onResult: (Boolean) -> Unit) =
+        viewModelScope.launch {
+            val transferred = if (move) dao.moveEntry(entry.id, entry.eventId, destinationId) == 1
+            else dao.copyEntry(entry.id, entry.eventId, destinationId) != -1L
+            onResult(transferred)
+        }
 
     suspend fun exportCsv(): String = CsvBackup.export(dao.allCategories(), dao.allEvents(), dao.allEntries())
     suspend fun importCsv(reader: Reader) { val backup = CsvBackup.import(reader); dao.replaceAll(backup.categories, backup.events, backup.entries) }

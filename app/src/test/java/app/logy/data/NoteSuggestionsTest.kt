@@ -8,13 +8,16 @@ class NoteSuggestionsTest {
     @Test
     fun returnsDistinctMatchesWithLatestFirst() {
         val entries = listOf(
-            EventEntry(id = 1, eventId = 7, occurredAt = 100, note = "Morning walk"),
+            EventEntry(id = 1, eventId = 7, occurredAt = 100, note = "Morning walk", durationMinutes = 15),
             EventEntry(id = 2, eventId = 7, occurredAt = 300, note = "Evening walk"),
-            EventEntry(id = 3, eventId = 7, occurredAt = 200, note = "MORNING WALK"),
+            EventEntry(id = 3, eventId = 7, occurredAt = 200, note = "MORNING WALK", durationMinutes = 45),
             EventEntry(id = 4, eventId = 7, occurredAt = 400, note = "Read a book")
         )
 
-        assertEquals(listOf("Evening walk", "MORNING WALK"), matchingNoteSuggestions(entries, "walk"))
+        assertEquals(
+            listOf(NoteSuggestion("Evening walk", null), NoteSuggestion("MORNING WALK", 45)),
+            matchingNoteSuggestions(entries, "walk")
+        )
     }
 
     @Test
@@ -32,7 +35,7 @@ class NoteSuggestionsTest {
 
         assertEquals(
             listOf("Shared note 7", "Shared note 6", "Shared note 5", "Shared note 4", "Shared note 3"),
-            matchingNoteSuggestions(entries, "shared")
+            matchingNoteSuggestions(entries, "shared").map { it.note }
         )
     }
 }

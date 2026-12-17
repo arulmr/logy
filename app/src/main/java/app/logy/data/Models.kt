@@ -93,6 +93,22 @@ interface LogyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertCategory(category: EventCategory)
     @Update suspend fun updateEvent(event: TrackedEvent)
     @Update suspend fun updateEntry(entry: EventEntry)
+    @Query("""
+        INSERT INTO entries (event_id, occurred_at, note, duration_minutes, active)
+        SELECT :destinationId, occurred_at, note, duration_minutes, active
+        FROM entries
+        WHERE id = :entryId AND event_id = :sourceId AND event_id != :destinationId
+          AND EXISTS (SELECT 1 FROM events WHERE id = :destinationId)
+    """)
+    suspend fun copyEntry(entryId: Long, sourceId: Long, destinationId: Long): Long
+
+    @Query("""
+        UPDATE entries SET event_id = :destinationId
+        WHERE id = :entryId AND event_id = :sourceId AND event_id != :destinationId
+          AND EXISTS (SELECT 1 FROM events WHERE id = :destinationId)
+    """)
+    suspend fun moveEntry(entryId: Long, sourceId: Long, destinationId: Long): Int
+
     @Query("UPDATE events SET archived = :archived WHERE id = :id") suspend fun setEventArchived(id: Long, archived: Boolean)
     @Delete suspend fun deleteEvent(event: TrackedEvent)
     @Delete suspend fun deleteEntry(entry: EventEntry)
