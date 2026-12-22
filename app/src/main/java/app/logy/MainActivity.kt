@@ -148,6 +148,7 @@ import app.logy.data.applyEventListOptions
 import app.logy.data.applySearchResultTimestamps
 import app.logy.data.includeEventForDateRange
 import app.logy.data.matchingNoteSuggestions
+import app.logy.data.prioritizeDueEvents
 import app.logy.ui.LogyTheme
 import app.logy.ui.formatDate
 import app.logy.ui.formatDateTime
@@ -453,6 +454,16 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
         val resultBasedEvents = if (query.isBlank()) matchingEvents else applySearchResultTimestamps(matchingEvents, matchingLogs)
         applyEventListOptions(resultBasedEvents, categoryFilter, eventSort)
     }
+    val goals = remember(hasGoals, filtered, entriesByEvent, now) {
+        if (!hasGoals) emptyMap() else buildMap {
+            for (event in filtered) {
+                eventGoalProgress(event, entriesByEvent[event.id].orEmpty(), now)?.let { put(event.id, it) }
+            }
+        }
+    }
+    val orderedEvents = remember(filtered, goals) {
+        if (goals.isEmpty()) filtered else prioritizeDueEvents(filtered, goals)
+    }
 
     Scaffold(
         topBar = {
@@ -537,14 +548,14 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                 }
             }
             if (filtered.isEmpty()) item { EmptyState(query.isNotBlank() || hasDateRange || categoryFilter != null) { addingEvent = true } }
-            items(filtered, key = { it.id }) { event ->
+            items(orderedEvents, key = { it.id }) { event ->
                 val logs = periodStats[event.id].orEmpty()
                 EventRow(
                     event = event, matches = matchingLogs[event.id].orEmpty(), searching = query.isNotBlank(),
                     displayedLogCount = if (query.isNotBlank()) matchingLogs[event.id].orEmpty().size else if (hasDateRange) logs.size else event.entryCount,
                     displayedDuration = if (hasDateRange) logs.sumOf { it.durationMinutes ?: 0 } else null,
                     periodSelected = hasDateRange,
-                    goal = eventGoalProgress(event, entriesByEvent[event.id].orEmpty(), now),
+                    goal = goals[event.id],
                     now = now,
                     open = { openEvent(event.id) }, addLog = { loggingEventId = event.id }
                 )
@@ -1555,7 +1566,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.9", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 4.10", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

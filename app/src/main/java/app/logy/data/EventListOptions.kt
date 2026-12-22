@@ -26,6 +26,17 @@ fun applySearchResultTimestamps(
     )
 }
 
+fun prioritizeDueEvents(
+    sortedEvents: List<EventSummary>,
+    goals: Map<Long, EventGoalProgress>
+): List<EventSummary> = sortedEvents.sortedWith(
+    compareBy(nullsLast<Long>()) { event ->
+        goals[event.id]
+            ?.takeIf { it.status == EventGoalStatus.RED || it.status == EventGoalStatus.ORANGE }
+            ?.remainingMillis
+    }
+)
+
 fun applyEventListOptions(
     events: List<EventSummary>,
     category: String?,

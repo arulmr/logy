@@ -36,6 +36,20 @@ class EventListOptionsTest {
     }
 
     @Test
+    fun urgentGoalsComeFirstInDeadlineOrderAndOtherEventsKeepTheirOrder() {
+        val sorted = events + listOf(summary(5, "Later", "Work", 400), summary(6, "Soon", "Work", 500))
+        val goals = mapOf(
+            1L to EventGoalProgress(100, EventGoalStatus.YELLOW, 30),
+            2L to EventGoalProgress(100_000_000, EventGoalStatus.ORANGE, null),
+            3L to EventGoalProgress(50, EventGoalStatus.RED, null),
+            5L to EventGoalProgress(-1, EventGoalStatus.RED, null),
+            6L to EventGoalProgress(50, EventGoalStatus.RED, null)
+        )
+
+        assertEquals(listOf(5L, 3L, 6L, 2L, 1L, 4L), prioritizeDueEvents(sorted, goals).map { it.id })
+    }
+
+    @Test
     fun dateRangeKeepsEventsThatHaveNoLogs() {
         val neverLogged = summary(5, "Never", "Personal", null)
         assertEquals(true, includeEventForDateRange(neverLogged, hasDateRange = true, hasLogsInRange = false))
