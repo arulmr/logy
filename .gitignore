@@ -3,6 +3,7 @@
 .tooling/
 .env
 local.properties
+/app/google-services.json
 **/build/
 *.iml
 *.apk

@@ -1,6 +1,7 @@
 package app.logy.data
 
 import java.io.Reader
+import java.util.UUID
 
 data class BackupData(
     val categories: List<EventCategory>,
@@ -19,18 +20,19 @@ object CsvBackup {
     )
     private val activeHeader = v2Header + "active"
     private val archivedHeader = activeHeader + "archived"
-    private val header = archivedHeader + listOf("goal_interval_days", "goal_duration_minutes")
+    private val goalHeader = archivedHeader + listOf("goal_interval_days", "goal_duration_minutes")
+    private val header = goalHeader + "sync_id"
 
     fun export(categories: List<EventCategory>, events: List<TrackedEvent>, entries: List<EventEntry>): String = buildString {
         appendLine(header.joinToString(","))
         categories.forEach { category ->
-            appendLine(row("category", "", "", category.name, category.color, "", "", "", "", "", "", "", "", "", ""))
+            appendLine(row("category", "", "", category.name, category.color, "", "", "", "", "", "", "", "", "", "", ""))
         }
         events.forEach { event ->
-            appendLine(row("event", event.id, event.name, event.category, "", event.color, event.createdAt, "", "", "", "", "", event.archived, event.goalIntervalDays ?: "", event.goalDurationMinutes ?: ""))
+            appendLine(row("event", event.id, event.name, event.category, "", event.color, event.createdAt, "", "", "", "", "", event.archived, event.goalIntervalDays ?: "", event.goalDurationMinutes ?: "", event.syncId))
         }
         entries.forEach { entry ->
-            appendLine(row("entry", entry.eventId, "", "", "", "", "", entry.id, entry.occurredAt, entry.note, entry.durationMinutes ?: "", entry.active, "", "", ""))
+            appendLine(row("entry", entry.eventId, "", "", "", "", "", entry.id, entry.occurredAt, entry.note, entry.durationMinutes ?: "", entry.active, "", "", "", entry.syncId))
         }
     }
 
@@ -38,7 +40,7 @@ object CsvBackup {
         val rows = parse(reader.readText())
         require(rows.isNotEmpty()) { "This CSV file is empty." }
         return when (rows.first()) {
-            header, archivedHeader -> importCurrent(rows)
+            header, goalHeader, archivedHeader -> importCurrent(rows)
             activeHeader -> importV2(rows)
             v2Header -> importLegacyV2(rows)
             v1Header -> importV1(rows)
@@ -60,10 +62,11 @@ object CsvBackup {
                         values[1].toLong(), values[2], values[3], values[5].toLong(), values[6].toLong(),
                         archived = values[12].toBooleanStrictOrNull() ?: false,
                         goalIntervalDays = interval,
-                        goalDurationMinutes = interval?.let { values.getOrNull(14)?.toIntOrNull()?.takeIf { it > 0 } }
+                        goalDurationMinutes = interval?.let { values.getOrNull(14)?.toIntOrNull()?.takeIf { it > 0 } },
+                        syncId = readSyncId(values)
                     )
                 }
-                "entry" -> entries += EventEntry(values[7].toLong(), values[1].toLong(), values[8].toLong(), values[9], values[10].toIntOrNull(), values[11].toBooleanStrictOrNull() ?: true)
+                "entry" -> entries += EventEntry(values[7].toLong(), values[1].toLong(), values[8].toLong(), values[9], values[10].toIntOrNull(), values[11].toBooleanStrictOrNull() ?: true, readSyncId(values))
                 else -> error("Unknown record type on row ${index + 2}.")
             }
         }
@@ -130,6 +133,14 @@ object CsvBackup {
     private fun validate(events: List<TrackedEvent>, entries: List<EventEntry>) {
         val ids = events.map { it.id }.toSet()
         require(entries.all { it.eventId in ids }) { "Backup contains a log without its event." }
+        require(events.map { it.syncId }.toSet().size == events.size &&
+            entries.map { it.syncId }.toSet().size == entries.size) { "Backup contains duplicate sync IDs." }
+    }
+
+    private fun readSyncId(values: List<String>): String {
+        val id = values.getOrNull(15)?.takeIf { it.isNotBlank() } ?: return UUID.randomUUID().toString()
+        require(id.matches(Regex("[0-9a-f-]{32,36}"))) { "Backup contains an invalid sync ID." }
+        return id
     }
 
     private fun row(vararg values: Any): String = values.joinToString(",") { escape(it.toString()) }

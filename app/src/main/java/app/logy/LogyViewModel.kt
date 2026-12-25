@@ -19,7 +19,9 @@ import java.io.Reader
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 class LogyViewModel(application: Application) : AndroidViewModel(application) {
-    private val dao = (application as LogyApplication).database.dao()
+    private val database = (application as LogyApplication).database
+    private val dao = database.dao()
+    val cloudSync = CloudSync(application, database, viewModelScope)
     private val prefs = application.getSharedPreferences("appearance", 0)
 
     val events: StateFlow<List<EventSummary>> = dao.observeEvents().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

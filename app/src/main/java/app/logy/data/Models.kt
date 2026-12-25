@@ -14,6 +14,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.util.UUID
 
 @Entity(tableName = "categories")
 data class EventCategory(
@@ -30,7 +31,8 @@ data class TrackedEvent(
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
     val archived: Boolean = false,
     @ColumnInfo(name = "goal_interval_days") val goalIntervalDays: Int? = null,
-    @ColumnInfo(name = "goal_duration_minutes") val goalDurationMinutes: Int? = null
+    @ColumnInfo(name = "goal_duration_minutes") val goalDurationMinutes: Int? = null,
+    @ColumnInfo(name = "sync_id", defaultValue = "''") val syncId: String = UUID.randomUUID().toString()
 )
 
 @Entity(
@@ -48,7 +50,8 @@ data class EventEntry(
     @ColumnInfo(name = "occurred_at") val occurredAt: Long = System.currentTimeMillis(),
     val note: String = "",
     @ColumnInfo(name = "duration_minutes") val durationMinutes: Int? = null,
-    val active: Boolean = true
+    val active: Boolean = true,
+    @ColumnInfo(name = "sync_id", defaultValue = "''") val syncId: String = UUID.randomUUID().toString()
 )
 
 data class EventSummary(
@@ -70,7 +73,8 @@ data class EventSummary(
 @Dao
 interface LogyDao {
     @Query("""
-        SELECT e.*,
+        SELECT e.id, e.name, e.category, e.color, e.created_at, e.archived,
+          e.goal_interval_days, e.goal_duration_minutes,
           (SELECT n.occurred_at FROM entries n WHERE n.event_id = e.id ORDER BY n.occurred_at DESC, n.id DESC LIMIT 1) AS last_entry,
           (SELECT n.note FROM entries n WHERE n.event_id = e.id ORDER BY n.occurred_at DESC, n.id DESC LIMIT 1) AS last_note,
           (SELECT n.duration_minutes FROM entries n WHERE n.event_id = e.id ORDER BY n.occurred_at DESC, n.id DESC LIMIT 1) AS last_duration_minutes,
@@ -94,8 +98,8 @@ interface LogyDao {
     @Update suspend fun updateEvent(event: TrackedEvent)
     @Update suspend fun updateEntry(entry: EventEntry)
     @Query("""
-        INSERT INTO entries (event_id, occurred_at, note, duration_minutes, active)
-        SELECT :destinationId, occurred_at, note, duration_minutes, active
+        INSERT INTO entries (event_id, occurred_at, note, duration_minutes, active, sync_id)
+        SELECT :destinationId, occurred_at, note, duration_minutes, active, lower(hex(randomblob(16)))
         FROM entries
         WHERE id = :entryId AND event_id = :sourceId AND event_id != :destinationId
           AND EXISTS (SELECT 1 FROM events WHERE id = :destinationId)
@@ -142,5 +146,12 @@ interface LogyDao {
     }
 }
 
-@Database(entities = [TrackedEvent::class, EventEntry::class, EventCategory::class], version = 5, exportSchema = false)
-abstract class LogyDatabase : RoomDatabase() { abstract fun dao(): LogyDao }
+@Database(
+    entities = [TrackedEvent::class, EventEntry::class, EventCategory::class, CloudRecord::class, CloudCheckpoint::class],
+    version = 6,
+    exportSchema = false
+)
+abstract class LogyDatabase : RoomDatabase() {
+    abstract fun dao(): LogyDao
+    abstract fun cloudDao(): CloudDao
+}

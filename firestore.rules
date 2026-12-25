@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/records/{recordId} {
+      function isOwner() {
+        return request.auth != null
+          && request.auth.uid == uid
+          && uid == 'REPLACE_WITH_YOUR_FIREBASE_AUTH_UID';
+      }
+
+      allow read: if isOwner();
+      allow create, update: if isOwner()
+        && recordId.matches('(category_[0-9a-f]{64}|(event|entry)_[0-9a-f-]{32,36})')
+        && request.resource.data.keys().hasOnly(['version', 'body', 'updatedAt'])
+        && request.resource.data.version is string
+        && request.resource.data.version.matches('[0-9a-f-]{36}')
+        && (request.resource.data.body == null
+          || (request.resource.data.body is string && request.resource.data.body.size() <= 200000))
+        && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

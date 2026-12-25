@@ -49,6 +49,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Description
@@ -125,6 +126,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -134,6 +136,7 @@ import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.logy.data.EventCategory
@@ -340,6 +343,10 @@ private fun LogyApp(
     removePin: () -> Unit,
     setBiometric: (Boolean) -> Unit
 ) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, viewModel) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.cloudSync.runWhileActive() }
+    }
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var selectedId by rememberSaveable { mutableLongStateOf(0L) }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
@@ -375,7 +382,8 @@ private fun LogyApp(
                         export = { exportLauncher.launch("logy-v2-backup.csv") },
                         import = { importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain")) },
                         hasPin = hasPin, biometricAvailable = biometricAvailable, biometricEnabled = biometricEnabled,
-                        verifyPin = verifyPin, setPin = setPin, removePin = removePin, setBiometric = setBiometric
+                        verifyPin = verifyPin, setPin = setPin, removePin = removePin, setBiometric = setBiometric,
+                        cloudSync = viewModel.cloudSync
                     )
                     Page.DETAIL -> DetailScreen(selectedId, viewModel) { page = Page.HOME }
                 }
@@ -387,7 +395,9 @@ private fun LogyApp(
         AlertDialog(
             onDismissRequest = { pendingImport = null }, icon = { Icon(Icons.Outlined.Upload, null) },
             title = { Text("Restore this backup?") },
-            text = { Text("This replaces every category, event, and log stored on this device. This action cannot be undone.") },
+            text = {
+                Text("This replaces every category, event, and log stored on this device. If you've linked this device to Cloud Sync, the replacement can sync to your other devices.")
+            },
             dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("Cancel") } },
             confirmButton = { Button(onClick = {
                 pendingImport = null
@@ -1472,7 +1482,8 @@ private fun SettingsScreen(
     verifyPin: (String) -> Boolean,
     setPin: (String) -> Unit,
     removePin: () -> Unit,
-    setBiometric: (Boolean) -> Unit
+    setBiometric: (Boolean) -> Unit,
+    cloudSync: CloudSync
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1561,12 +1572,14 @@ private fun SettingsScreen(
                 updateMessage?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary) }
             } }
             item { SettingsGroup("Your data") {
+                CloudSyncSettings(cloudSync)
+                HorizontalDivider()
                 SettingsAction(Icons.Outlined.Download, "Export CSV backup", "Save categories, events, logs, and durations", export)
                 HorizontalDivider()
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 4.10", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 5.0", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
@@ -1598,6 +1611,80 @@ private fun SettingsScreen(
         dismiss = { removingPin = false },
         remove = { removePin(); removingPin = false }
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CloudSyncSettings(cloudSync: CloudSync) {
+    val status by cloudSync.status.collectAsStateWithLifecycle()
+    var signingIn by remember { mutableStateOf(false) }
+    LaunchedEffect(status.email) {
+        if (status.email != null) signingIn = false
+    }
+    if (!status.configured) {
+        Text("Cloud Sync", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Text("Add Firebase configuration to enable sync.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    val email = status.email
+    if (email == null) {
+        SettingsAction(Icons.Outlined.CloudSync, "Cloud Sync", "Sign in to sync your events and logs") { signingIn = true }
+        if (!signingIn) status.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    } else {
+        Text("Cloud Sync", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+        Text(email, style = MaterialTheme.typography.bodyMedium)
+        status.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextButton(onClick = cloudSync::syncNow, enabled = !status.busy) { Text("Sync now") }
+            TextButton(onClick = cloudSync::signOut) { Text("Sign out") }
+        }
+    }
+    if (signingIn && email == null) {
+        var account by remember { mutableStateOf("") }
+        var password by remember { mutableStateOf("") }
+        AlertDialog(
+            title = { Text("Enable Cloud Sync") },
+            onDismissRequest = { if (!status.busy) signingIn = false },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Sign in with your Firebase account to upload categories, events, and logs, and sync them across devices.")
+                    OutlinedTextField(
+                        value = account,
+                        onValueChange = { account = it },
+                        singleLine = true,
+                        label = { Text("Email") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        enabled = !status.busy
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        singleLine = true,
+                        label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        enabled = !status.busy
+                    )
+                    status.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { signingIn = false }, enabled = !status.busy) { Text("Cancel") }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        cloudSync.signIn(account, password)
+                        password = ""
+                    },
+                    enabled = !status.busy && account.isNotBlank() && password.isNotEmpty()
+                ) { Text("Sign in") }
+            }
+        )
+    }
 }
 
 private enum class PinSetupStep { CURRENT, NEW, CONFIRM }

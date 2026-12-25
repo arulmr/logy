@@ -1,4 +1,6 @@
-# Logy 4.10
+# Logy 5.0
+
+Optional cloud sync is available with [your own Firebase Spark project](FIREBASE_SETUP.md).
 
 Logy is a private, local-first Android app for remembering when things happened.
 
