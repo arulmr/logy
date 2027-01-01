@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.logy.data.CsvBackup
 import app.logy.data.EventCategory
 import app.logy.data.EventEntry
+import app.logy.data.EventSearchScope
 import app.logy.data.EventSummary
 import app.logy.data.TrackedEvent
 import kotlinx.coroutines.flow.Flow
@@ -29,11 +30,21 @@ class LogyViewModel(application: Application) : AndroidViewModel(application) {
     val categories: StateFlow<List<EventCategory>> = dao.observeCategories().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     private val _theme = MutableStateFlow(runCatching { ThemeMode.valueOf(prefs.getString("theme", ThemeMode.SYSTEM.name)!!) }.getOrDefault(ThemeMode.SYSTEM))
     val theme: StateFlow<ThemeMode> = _theme
+    private val searchPrefs = application.getSharedPreferences("search", 0)
+    private val _searchScope = MutableStateFlow(
+        EventSearchScope.entries.firstOrNull { it.name == searchPrefs.getString("scope", null) }
+            ?: EventSearchScope.BOTH
+    )
+    val searchScope: StateFlow<EventSearchScope> = _searchScope
 
     fun event(id: Long): Flow<TrackedEvent?> = dao.observeEvent(id)
     fun entries(id: Long): Flow<List<EventEntry>> = dao.observeEntries(id)
 
     fun setTheme(mode: ThemeMode) { _theme.value = mode; prefs.edit().putString("theme", mode.name).apply() }
+    fun setSearchScope(scope: EventSearchScope) {
+        _searchScope.value = scope
+        searchPrefs.edit().putString("scope", scope.name).apply()
+    }
     fun saveEvent(event: TrackedEvent) = viewModelScope.launch {
         val trimmed = event.copy(name = event.name.trim())
         if (trimmed.id == 0L) dao.insertEvent(trimmed) else dao.updateEvent(trimmed)

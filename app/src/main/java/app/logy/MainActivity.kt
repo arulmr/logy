@@ -82,6 +82,7 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -104,7 +105,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -163,6 +163,9 @@ import app.logy.ui.formatElapsed
 import app.logy.ui.parseDurationMinutes
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 
@@ -421,8 +424,7 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
     val allEntries by viewModel.allEntries.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var searchScope by rememberSaveable { mutableStateOf(EventSearchScope.BOTH) }
-    val movableSearchHeader = remember { movableContentOf<@Composable () -> Unit> { content -> content() } }
+    val searchScope by viewModel.searchScope.collectAsStateWithLifecycle()
     var eventSort by rememberSaveable { mutableStateOf(EventSort.OLDEST_LOGGED) }
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -497,51 +499,40 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
             AddAction("Event") { addingEvent = true }
         }
     ) { padding ->
-        val searchHeader: @Composable () -> Unit = {
-            Column(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(bottom = 4.dp)
-            ) {
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    trailingIcon = { Row {
-                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
-                        IconButton(onClick = { choosingDates = true }) { Icon(Icons.Outlined.CalendarMonth, "Select date range", tint = if (hasDateRange) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
-                    } },
-                    placeholder = {
-                        Text(when (searchScope) {
-                            EventSearchScope.BOTH -> "Search event names and log notes"
-                            EventSearchScope.EVENT_NAMES -> "Search event names"
-                            EventSearchScope.LOG_NOTES -> "Search log notes"
-                        })
-                    },
-                    singleLine = true,
-                    shape = MaterialTheme.shapes.medium,
-                    colors = searchFieldColors()
-                )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                    EventSearchScope.entries.forEachIndexed { index, scope ->
-                        SegmentedButton(
-                            selected = searchScope == scope,
-                            onClick = { searchScope = scope },
-                            shape = SegmentedButtonDefaults.itemShape(index, EventSearchScope.entries.size),
-                            icon = {},
-                            label = { Text(scope.label) }
-                        )
-                    }
-                }
-            }
-        }
         LazyColumn(
             Modifier.fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (query.isNotEmpty()) {
-                stickyHeader(key = "search") { movableSearchHeader(searchHeader) }
-            } else {
-                item(key = "search") { movableSearchHeader(searchHeader) }
+            stickyHeader(key = "search") {
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(bottom = 4.dp)
+                ) {
+                    OutlinedTextField(
+                        value = query, onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        trailingIcon = { Row {
+                            if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
+                            IconButton(onClick = { choosingDates = true }) { Icon(Icons.Outlined.CalendarMonth, "Select date range", tint = if (hasDateRange) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
+                        } },
+                        placeholder = { Text("Search", maxLines = 1) },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        colors = searchFieldColors()
+                    )
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                        EventSearchScope.entries.forEachIndexed { index, scope ->
+                            SegmentedButton(
+                                selected = searchScope == scope,
+                                onClick = { viewModel.setSearchScope(scope) },
+                                shape = SegmentedButtonDefaults.itemShape(index, EventSearchScope.entries.size),
+                                icon = {},
+                                label = { Text(scope.label) }
+                            )
+                        }
+                    }
+                }
             }
             item {
                 if (hasDateRange) {
@@ -1525,6 +1516,7 @@ private fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var checking by remember { mutableStateOf(false) }
     var downloading by remember { mutableStateOf(false) }
+    var downloadPercent by remember { mutableStateOf<Int?>(null) }
     var updateInfo by remember { mutableStateOf<UpdateInfo?>(null) }
     var downloadedApk by remember { mutableStateOf<File?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
@@ -1532,8 +1524,12 @@ private fun SettingsScreen(
     var removingPin by remember { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         downloadedApk?.let { apk ->
-            if (context.packageManager.canRequestPackageInstalls()) UpdateManager.install(context, apk)
-            else updateMessage = "Allow installs from Logy, then tap Check for updates again."
+            if (context.packageManager.canRequestPackageInstalls()) {
+                runCatching { UpdateManager.install(context, apk) }
+                    .onFailure { updateMessage = it.message ?: "Could not open the installer." }
+            } else {
+                updateMessage = "Allow installs from Logy to install the downloaded update."
+            }
         }
     }
     fun installOrRequest(apk: File) {
@@ -1592,17 +1588,63 @@ private fun SettingsScreen(
                 }
             } }
             item { SettingsGroup("Updates") {
+                updateInfo?.let { update ->
+                    Text("Logy ${update.version} is available", style = MaterialTheme.typography.bodyLarge)
+                    if (downloading) {
+                        val percent = downloadPercent
+                        Text(if (percent == null) "Downloading…" else "Downloading… $percent%")
+                        Spacer(Modifier.height(6.dp))
+                        if (percent == null) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                        } else {
+                            LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                        }
+                    } else {
+                        val cachedApk = downloadedApk?.takeIf { it.isFile }
+                        Button(enabled = !checking, onClick = {
+                            scope.launch {
+                                updateMessage = null
+                                try {
+                                    val apk = cachedApk ?: run {
+                                        downloading = true
+                                        downloadPercent = if (update.sizeBytes > 0) 0 else null
+                                        UpdateManager.download(context, update) { percent ->
+                                            withContext(Dispatchers.Main) { downloadPercent = percent }
+                                        }.also { downloadedApk = it }
+                                    }
+                                    installOrRequest(apk)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    updateMessage = error.message ?: "Could not download or install the update."
+                                } finally {
+                                    downloading = false
+                                }
+                            }
+                        }) { Text(if (cachedApk == null) "Download & install" else "Install update") }
+                    }
+                }
                 SettingsAction(
                     Icons.Outlined.SystemUpdate,
                     if (checking) "Checking GitHub…" else "Check for updates",
-                    "Network access is used only when you request an update check"
+                    "Check GitHub for a new release",
+                    enabled = !checking && !downloading
                 ) {
-                    if (!checking) scope.launch {
-                        checking = true; updateMessage = null
-                        runCatching { UpdateManager.check(context) }
-                            .onSuccess { available -> if (available == null) updateMessage = "Logy is up to date." else updateInfo = available }
-                            .onFailure { updateMessage = it.message ?: "Update check failed." }
-                        checking = false
+                    scope.launch {
+                        checking = true
+                        updateMessage = null
+                        try {
+                            val available = UpdateManager.check(context)
+                            if (available != updateInfo) downloadedApk = null
+                            updateInfo = available
+                            if (available == null) updateMessage = "Logy is up to date."
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            updateMessage = error.message ?: "Update check failed."
+                        } finally {
+                            checking = false
+                        }
                     }
                 }
                 updateMessage?.let { Text(it, Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.primary) }
@@ -1610,32 +1652,16 @@ private fun SettingsScreen(
             item { SettingsGroup("Your data") {
                 CloudSyncSettings(cloudSync)
                 HorizontalDivider()
-                SettingsAction(Icons.Outlined.Download, "Export CSV backup", "Save categories, events, logs, and durations", export)
+                SettingsAction(Icons.Outlined.Download, "Export CSV backup", "Save categories, events, logs, and durations", action = export)
                 HorizontalDivider()
-                SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
+                SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", action = import)
             } }
             item {
-                Text("Logy 5.1", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 5.2", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 
-    updateInfo?.let { update -> AlertDialog(
-        onDismissRequest = { if (!downloading) updateInfo = null },
-        icon = { Icon(Icons.Outlined.SystemUpdate, null) },
-        title = { Text("Logy ${update.version} is available") },
-        text = { Text(if (downloading) "Downloading the signed APK from GitHub…" else "Download the release and open Android's installer?") },
-        dismissButton = { TextButton(onClick = { updateInfo = null }, enabled = !downloading) { Text("Later") } },
-        confirmButton = { Button(onClick = {
-            if (!downloading) scope.launch {
-                downloading = true
-                runCatching { UpdateManager.download(context, update) }
-                    .onSuccess { apk -> downloadedApk = apk; updateInfo = null; installOrRequest(apk) }
-                    .onFailure { updateMessage = it.message ?: "Download failed."; updateInfo = null }
-                downloading = false
-            }
-        }, enabled = !downloading) { Text(if (downloading) "Downloading…" else "Download & install") } }
-    ) }
     if (managingPin) PinSetupDialog(
         changingExisting = hasPin,
         verifyPin = verifyPin,
@@ -1831,9 +1857,9 @@ private fun SettingsGroup(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SettingsAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, action: () -> Unit) {
+private fun SettingsAction(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, enabled: Boolean = true, action: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = action).padding(vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled = enabled, onClick = action).padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
