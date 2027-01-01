@@ -16,6 +16,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -103,6 +104,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -146,6 +148,7 @@ import app.logy.data.EventGoalProgress
 import app.logy.data.eventGoalProgress
 import app.logy.data.EventSummary
 import app.logy.data.EventSort
+import app.logy.data.EventSearchScope
 import app.logy.data.TrackedEvent
 import app.logy.data.applyEventListOptions
 import app.logy.data.applySearchResultTimestamps
@@ -411,13 +414,15 @@ private fun LogyApp(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, openArchived: () -> Unit, openSettings: () -> Unit, openEvent: (Long) -> Unit) {
     val events by viewModel.events.collectAsStateWithLifecycle()
     val allEntries by viewModel.allEntries.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
+    var searchScope by rememberSaveable { mutableStateOf(EventSearchScope.BOTH) }
+    val movableSearchHeader = remember { movableContentOf<@Composable () -> Unit> { content -> content() } }
     var eventSort by rememberSaveable { mutableStateOf(EventSort.OLDEST_LOGGED) }
     var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
     var sortMenuExpanded by remember { mutableStateOf(false) }
@@ -437,8 +442,11 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
         if (!hasDateRange) allEntries else allEntries.filter { it.occurredAt in fromDate!!..toDate!! }
     }
     val periodStats = remember(rangedLogs) { rangedLogs.groupBy { it.eventId } }
-    val matchingLogs = remember(rangedLogs, query) {
-        if (query.isBlank()) emptyMap() else rangedLogs.filter { it.note.contains(query.trim(), true) }.groupBy { it.eventId }
+    val searchText = query.trim()
+    val searchingNotes = searchText.isNotEmpty() && searchScope.includesNotes
+    val matchingLogs = remember(rangedLogs, searchText, searchingNotes) {
+        if (searchingNotes) rangedLogs.filter { it.note.contains(searchText, ignoreCase = true) }.groupBy { it.eventId }
+        else emptyMap()
     }
     val activeEvents = remember(events) { events.filterNot { it.archived } }
     val hasGoals = activeEvents.any { it.goalIntervalDays != null }
@@ -454,14 +462,13 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
         if (hasGoals) allEntries.groupBy { it.eventId } else emptyMap()
     }
     val activeEventIds = remember(activeEvents) { activeEvents.mapTo(mutableSetOf()) { it.id } }
-    val filtered = remember(activeEvents, query, matchingLogs, hasDateRange, periodStats, categoryFilter, eventSort) {
+    val filtered = remember(activeEvents, searchText, searchScope, matchingLogs, hasDateRange, periodStats, categoryFilter, eventSort) {
         val matchingEvents = activeEvents.filter { event ->
-            val matchesText = query.isBlank() || event.name.contains(query.trim(), true) ||
-                event.category.contains(query.trim(), true) || matchingLogs.containsKey(event.id)
+            val matchesText = searchScope.matches(event.name, searchText, matchingLogs.containsKey(event.id))
             val matchesDate = includeEventForDateRange(event, hasDateRange, periodStats.containsKey(event.id))
             matchesText && matchesDate
         }
-        val resultBasedEvents = if (query.isBlank()) matchingEvents else applySearchResultTimestamps(matchingEvents, matchingLogs)
+        val resultBasedEvents = if (searchingNotes) applySearchResultTimestamps(matchingEvents, matchingLogs) else matchingEvents
         applyEventListOptions(resultBasedEvents, categoryFilter, eventSort)
     }
     val goals = remember(hasGoals, filtered, entriesByEvent, now) {
@@ -490,12 +497,10 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
             AddAction("Event") { addingEvent = true }
         }
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
+        val searchHeader: @Composable () -> Unit = {
+            Column(
+                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(bottom = 4.dp)
+            ) {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -504,10 +509,41 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                         if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") }
                         IconButton(onClick = { choosingDates = true }) { Icon(Icons.Outlined.CalendarMonth, "Select date range", tint = if (hasDateRange) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant) }
                     } },
-                    placeholder = { Text("Search events and log notes") }, singleLine = true,
+                    placeholder = {
+                        Text(when (searchScope) {
+                            EventSearchScope.BOTH -> "Search event names and log notes"
+                            EventSearchScope.EVENT_NAMES -> "Search event names"
+                            EventSearchScope.LOG_NOTES -> "Search log notes"
+                        })
+                    },
+                    singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     colors = searchFieldColors()
                 )
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    EventSearchScope.entries.forEachIndexed { index, scope ->
+                        SegmentedButton(
+                            selected = searchScope == scope,
+                            onClick = { searchScope = scope },
+                            shape = SegmentedButtonDefaults.itemShape(index, EventSearchScope.entries.size),
+                            icon = {},
+                            label = { Text(scope.label) }
+                        )
+                    }
+                }
+            }
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 92.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (query.isNotEmpty()) {
+                stickyHeader(key = "search") { movableSearchHeader(searchHeader) }
+            } else {
+                item(key = "search") { movableSearchHeader(searchHeader) }
+            }
+            item {
                 if (hasDateRange) {
                     Surface(
                         modifier = Modifier.padding(top = 8.dp),
@@ -520,7 +556,7 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 8.dp),
+                    Modifier.fillMaxWidth().padding(top = if (hasDateRange) 8.dp else 0.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Box(Modifier.weight(1f)) {
@@ -561,8 +597,8 @@ private fun HomeScreen(viewModel: LogyViewModel, openCategories: () -> Unit, ope
             items(orderedEvents, key = { it.id }) { event ->
                 val logs = periodStats[event.id].orEmpty()
                 EventRow(
-                    event = event, matches = matchingLogs[event.id].orEmpty(), searching = query.isNotBlank(),
-                    displayedLogCount = if (query.isNotBlank()) matchingLogs[event.id].orEmpty().size else if (hasDateRange) logs.size else event.entryCount,
+                    event = event, matches = matchingLogs[event.id].orEmpty(), searching = searchingNotes,
+                    displayedLogCount = if (searchingNotes) matchingLogs[event.id].orEmpty().size else if (hasDateRange) logs.size else event.entryCount,
                     displayedDuration = if (hasDateRange) logs.sumOf { it.durationMinutes ?: 0 } else null,
                     periodSelected = hasDateRange,
                     goal = goals[event.id],
@@ -1579,7 +1615,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", import)
             } }
             item {
-                Text("Logy 5.0", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 5.1", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

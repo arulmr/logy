@@ -1,9 +1,22 @@
 package app.logy.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EventListOptionsTest {
+    @Test
+    fun searchScopeOnlyIncludesTheSelectedFields() {
+        assertTrue(EventSearchScope.BOTH.matches("Morning Walk", "walk", false))
+        assertTrue(EventSearchScope.BOTH.matches("Exercise", "walk", true))
+        assertTrue(EventSearchScope.EVENT_NAMES.matches("Morning Walk", "walk", false))
+        assertFalse(EventSearchScope.EVENT_NAMES.matches("Exercise", "walk", true))
+        assertTrue(EventSearchScope.LOG_NOTES.matches("Exercise", "walk", true))
+        assertFalse(EventSearchScope.LOG_NOTES.matches("Morning Walk", "walk", false))
+        assertTrue(EventSearchScope.LOG_NOTES.matches("Exercise", "", false))
+    }
+
     private val events = listOf(
         summary(1, "Zoo", "Personal", 300),
         summary(2, "alpha", "Work", 100),

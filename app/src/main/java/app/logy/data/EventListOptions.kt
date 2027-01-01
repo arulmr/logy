@@ -8,6 +8,16 @@ enum class EventSort(val label: String) {
     NAME("Name")
 }
 
+enum class EventSearchScope(val label: String, val includesNames: Boolean, val includesNotes: Boolean) {
+    BOTH("Both", includesNames = true, includesNotes = true),
+    EVENT_NAMES("Event names", includesNames = true, includesNotes = false),
+    LOG_NOTES("Log notes", includesNames = false, includesNotes = true);
+
+    fun matches(eventName: String, query: String, hasMatchingNote: Boolean): Boolean =
+        query.isBlank() || (includesNames && eventName.contains(query, ignoreCase = true)) ||
+            (includesNotes && hasMatchingNote)
+}
+
 fun includeEventForDateRange(event: EventSummary, hasDateRange: Boolean, hasLogsInRange: Boolean): Boolean =
     !hasDateRange || event.entryCount == 0 || hasLogsInRange
 
