@@ -16,8 +16,8 @@ android {
         applicationId = "app.logy"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "5.2.0"
+        versionCode = 27
+        versionName = "5.2.1"
 
         // Optional. These Firebase Android client values are public configuration.
         val config = project.file("google-services.json")

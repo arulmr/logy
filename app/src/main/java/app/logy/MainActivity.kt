@@ -1522,19 +1522,32 @@ private fun SettingsScreen(
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var managingPin by remember { mutableStateOf(false) }
     var removingPin by remember { mutableStateOf(false) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        downloadedApk?.let { apk ->
-            if (context.packageManager.canRequestPackageInstalls()) {
-                runCatching { UpdateManager.install(context, apk) }
-                    .onFailure { updateMessage = it.message ?: "Could not open the installer." }
-            } else {
-                updateMessage = "Allow installs from Logy to install the downloaded update."
+    var awaitingInstallPermission by remember { mutableStateOf(false) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && awaitingInstallPermission) {
+                awaitingInstallPermission = false
+                downloadedApk?.let { apk ->
+                    if (context.packageManager.canRequestPackageInstalls()) {
+                        runCatching { UpdateManager.install(context, apk) }
+                            .onFailure { updateMessage = it.message ?: "Could not open the installer." }
+                    } else {
+                        updateMessage = "Allow installs from Logy to install the downloaded update."
+                    }
+                }
             }
         }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
     fun installOrRequest(apk: File) {
-        if (context.packageManager.canRequestPackageInstalls()) UpdateManager.install(context, apk)
-        else permissionLauncher.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+        if (context.packageManager.canRequestPackageInstalls()) {
+            UpdateManager.install(context, apk)
+        } else {
+            context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
+            awaitingInstallPermission = true
+        }
     }
 
     Scaffold(topBar = { TopAppBar(title = { LogyTitle("Settings") }, navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } }) }) { padding ->
@@ -1657,7 +1670,7 @@ private fun SettingsScreen(
                 SettingsAction(Icons.Outlined.Upload, "Import CSV backup", "Supports Logy v1, v2, and v2.2 backups", action = import)
             } }
             item {
-                Text("Logy 5.2", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Logy 5.2.1", Modifier.padding(12.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

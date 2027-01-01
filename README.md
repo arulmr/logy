@@ -1,4 +1,4 @@
-# Logy 5.2
+# Logy 5.2.1
 
 Optional cloud sync is available with [your own Firebase Spark project](FIREBASE_SETUP.md).
 
